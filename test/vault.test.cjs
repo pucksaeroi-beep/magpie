@@ -80,3 +80,36 @@ test('library: save/list/get/delete notes, assets, bad ids rejected', () => {
   lib.deleteNote('n-test1');
   assert.ok(lib.isEmpty());
 });
+
+test('user types and categories: sanitize, keep custom type ids, rename and remove', () => {
+  const m = vault.sanitizeMeta({ types: [{ id: 'c_ins1', label: ' ประกัน ', icon: '🛡️', fields: [['เลขกรมธรรม์', 'text'], ['', 'text'], ['PIN', 'pin'], ['x', 'bogus']] }, { id: 'bad id', label: '' }],
+    categories: ['งาน', ' งาน ', '', 'บ้าน'] });
+  assert.strictEqual(m.types[0].label, 'ประกัน');
+  assert.deepStrictEqual(m.types[0].fields, [['เลขกรมธรรม์', 'text'], ['PIN', 'pin'], ['x', 'text']]);
+  assert.match(m.types[1].id, /^c_/);
+  assert.strictEqual(m.types[1].label, 'ชนิดใหม่');
+  assert.deepStrictEqual(m.categories, ['งาน', 'บ้าน']);
+  // an item of a custom type keeps it only when the type exists
+  assert.strictEqual(vault.sanitizeItem({ type: 'c_ins1' }, ['c_ins1']).type, 'c_ins1');
+  assert.strictEqual(vault.sanitizeItem({ type: 'c_ins1' }).type, 'other');
+
+  const doc = { items: [vault.sanitizeItem({ title: 'a', category: 'งาน', type: 'c_ins1' }, ['c_ins1']), vault.sanitizeItem({ title: 'b', category: 'บ้าน' })], categories: ['งาน', 'ว่าง'], types: m.types };
+  assert.strictEqual(vault.renameCategory(doc, 'งาน', 'ออฟฟิศ'), 1);
+  assert.strictEqual(doc.items[0].category, 'ออฟฟิศ');
+  assert.deepStrictEqual(doc.categories, ['ว่าง', 'ออฟฟิศ']);
+  assert.strictEqual(vault.renameCategory(doc, 'ว่าง', ''), 0);
+  assert.deepStrictEqual(doc.categories, ['ออฟฟิศ']);
+  assert.strictEqual(vault.removeType(doc, 'c_ins1'), 1);
+  assert.strictEqual(doc.items[0].type, 'other');
+});
+
+test('types and categories are saved encrypted with the items', async () => {
+  const dir = tmp();
+  const dek = await vault.create(dir, 'pw-123456', []);
+  vault.save(dir, dek, { items: [], ...vault.sanitizeMeta({ types: [{ id: 'c_srv', label: 'SecretServerType', fields: [['host', 'url']] }], categories: ['SecretCategory'] }) });
+  const raw = fs.readFileSync(path.join(dir, 'vault.json'), 'utf8');
+  assert.ok(!raw.includes('SecretServerType') && !raw.includes('SecretCategory'));
+  const back = vault.load(dir, dek);
+  assert.strictEqual(back.types[0].label, 'SecretServerType');
+  assert.deepStrictEqual(back.categories, ['SecretCategory']);
+});

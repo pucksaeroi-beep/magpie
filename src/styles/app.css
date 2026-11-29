@@ -364,3 +364,13 @@ select.input { padding-right: 24px; }
 .note-icon, .row-emoji, .nav-emoji, .hero-icon, .menu-emoji, .emoji-btn, .row-icon, .callout-icon, .slash-ic {
   font-family: "Apple Color Emoji", var(--ui-font);
 }
+
+/* the user's own vault types */
+.type-dialog { width: 480px; }
+.type-head { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+.type-head .input { flex: 1; }
+.type-emoji { font-size: 22px; width: 44px; height: 38px; padding: 0; justify-content: center; }
+.type-fields { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; max-height: 260px; overflow: auto; }
+.type-field { display: flex; gap: 6px; align-items: center; }
+.type-field .input:first-child { flex: 1; }
+.type-field .kind { width: 150px; }

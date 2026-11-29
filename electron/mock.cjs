@@ -15,10 +15,10 @@ function sampleNotes() {
   const now = Date.now();
   return [
     {
-      id: 'n-welcome', title: 'ยินดีต้อนรับสู่ NoteVault', icon: '👋', folderId: null, tags: ['เริ่มต้น'], pinned: true,
+      id: 'n-welcome', title: 'ยินดีต้อนรับสู่ Magpie', icon: '👋', folderId: null, tags: ['เริ่มต้น'], pinned: true,
       createdAt: now - 3 * day, updatedAt: now,
       html: `
-<p>NoteVault คือแอปจดโน้ต + ตู้เซฟรหัสผ่าน ที่ทำงาน <strong>ในเครื่องเท่านั้น</strong> ไม่มีอินเทอร์เน็ต ไม่มีเซิร์ฟเวอร์</p>
+<p>Magpie คือแอปจดโน้ต + ตู้เซฟรหัสผ่าน ที่ทำงาน <strong>ในเครื่องเท่านั้น</strong> ไม่มีอินเทอร์เน็ต ไม่มีเซิร์ฟเวอร์</p>
 <div data-callout="info"><p><strong>ลองพิมพ์ <code>/</code></strong> ที่ต้นบรรทัด เพื่อเปิดเมนูแทรก: หัวข้อ, ตาราง, รูป, กล่องข้อความ, โค้ด และอื่น ๆ</p></div>
 <h2>แก้ไขได้แบบ Word</h2>
 <p>เปลี่ยน<span style="font-family: Georgia, serif">ฟอนต์</span> ขนาด <span style="font-size: 22px">ใหญ่</span> / <span style="font-size: 12px">เล็ก</span>,

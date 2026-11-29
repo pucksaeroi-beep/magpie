@@ -1,10 +1,12 @@
 <div align="center">
 
-<img src="build/icon.png" width="128" alt="NoteVault icon" />
+<img src="build/icon.png" width="128" alt="Magpie icon" />
 
-# NoteVault
+# Magpie
 
 **Rich notes + an encrypted password vault for macOS. Local-first, offline, yours.**
+
+<sub>Formerly NoteVault. Like a magpie, it collects your precious things and hides them well.</sub>
 
 Word-level formatting · Confluence-style blocks · real Markdown · AES-256 password vault — in one fast native-feeling app.
 
@@ -15,15 +17,15 @@ Word-level formatting · Confluence-style blocks · real Markdown · AES-256 pas
 ![Encryption](https://img.shields.io/badge/vault-AES--256--GCM%20%2B%20scrypt-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
-<a href="https://github.com/pucksaeroi-beep/notevault/releases/latest/download/NoteVault-mac-arm64.dmg"><img src="https://img.shields.io/badge/Download%20for%20macOS-Apple%20Silicon-000?style=for-the-badge&logo=apple&logoColor=white" alt="Download NoteVault for macOS" height="40" /></a>
+<a href="https://github.com/pucksaeroi-beep/magpie/releases/latest/download/Magpie-mac-arm64.dmg"><img src="https://img.shields.io/badge/Download%20for%20macOS-Apple%20Silicon-000?style=for-the-badge&logo=apple&logoColor=white" alt="Download Magpie for macOS" height="40" /></a>
 
-<sub>No build needed · free · <a href="#%EF%B8%8F-download">first-launch steps</a> · <a href="https://github.com/pucksaeroi-beep/notevault/releases">all releases</a></sub>
+<sub>No build needed · free · <a href="#%EF%B8%8F-download">first-launch steps</a> · <a href="https://github.com/pucksaeroi-beep/magpie/releases">all releases</a></sub>
 
 [Download](#%EF%B8%8F-download) · [Features](#-features) · [Install](#-install) · [Shortcuts](#%EF%B8%8F-keyboard-shortcuts) · [Security](#-security-model) · [ภาษาไทย](#-ภาษาไทย)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
-  <img src="docs/screenshots/hero.png" alt="NoteVault — notes view" width="100%" />
+  <img src="docs/screenshots/hero.png" alt="Magpie — notes view" width="100%" />
 </picture>
 
 </div>
@@ -32,14 +34,14 @@ Word-level formatting · Confluence-style blocks · real Markdown · AES-256 pas
 
 ## ⬇️ Download
 
-1. **[Download NoteVault-mac-arm64.dmg](https://github.com/pucksaeroi-beep/notevault/releases/latest/download/NoteVault-mac-arm64.dmg)** for Macs with Apple Silicon (M1 or newer). On an Intel Mac, [build it from source](#-install).
-2. Open the DMG and drag **NoteVault** into **Applications**.
+1. **[Download Magpie-mac-arm64.dmg](https://github.com/pucksaeroi-beep/magpie/releases/latest/download/Magpie-mac-arm64.dmg)** for Macs with Apple Silicon (M1 or newer). On an Intel Mac, [build it from source](#-install).
+2. Open the DMG and drag **Magpie** into **Applications**.
 3. The first time you open it, macOS blocks it because the app is not notarized by Apple. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You only do this once.
-   Or run this in Terminal: `xattr -dr com.apple.quarantine /Applications/NoteVault.app`
+   Or run this in Terminal: `xattr -dr com.apple.quarantine /Applications/Magpie.app`
 
-## Why NoteVault?
+## Why Magpie?
 
-Apple Notes is lovely but hard to customise. Notion and Confluence are powerful but live in the cloud. NoteVault gives you the **editing power of Word + Confluence + Markdown** and a **built-in password manager**, while keeping every byte on your own disk.
+Apple Notes is lovely but hard to customise. Notion and Confluence are powerful but live in the cloud. Magpie gives you the **editing power of Word + Confluence + Markdown** and a **built-in password manager**, while keeping every byte on your own disk.
 
 - 🖥️ **A real Mac app.** Vibrancy sidebar, native menus, traffic lights, light and dark mode.
 - 🔌 **No server, no account, no network.** It never phones home.
@@ -83,6 +85,7 @@ Also included:
 | <img src="docs/screenshots/generator.png" alt="Password generator" /> | **Generator and health check**<br/>Random passwords, word passphrases or PINs, with a strength meter. The sidebar lists **weak** and **reused** passwords so you know what to fix. |
 | <img src="docs/screenshots/locked-dark.png" alt="Locked note" /> | **Lock individual notes**<br/>Any note can be encrypted with the same master password. A locked note's body is ciphertext on disk, and its text disappears from the list and from search. |
 
+- **Your own types and categories.** Press **+** next to *Types* to make one (e.g. Insurance, Server) with its own icon and starting fields, or next to *Categories* to add one. Right-click either to rename or delete it; items are never deleted with it.
 - **Unlock with Touch ID.**
 - **Auto-lock** after inactivity, on screen lock and on sleep.
 - A **large-type view** for reading long passwords.
@@ -93,10 +96,10 @@ Also included:
 Requires **Node.js 20+** (`brew install node`).
 
 ```bash
-git clone https://github.com/pucksaeroi-beep/notevault.git
-cd notevault
+git clone https://github.com/pucksaeroi-beep/magpie.git
+cd magpie
 npm install
-npm run install-app        # builds NoteVault.app and copies it to /Applications
+npm run install-app        # builds Magpie.app and copies it to /Applications
 ```
 
 Open it from Spotlight or Launchpad. You build it on your own machine, so Gatekeeper doesn't block it and you don't need code signing.
@@ -105,7 +108,7 @@ Open it from Spotlight or Launchpad. You build it on your own machine, so Gateke
 |---|---|
 | `npm run dev` | Development mode with hot reload |
 | `npm start` | Build, then run from the repo |
-| `npm run dist` | Build `release/mac-arm64/NoteVault.app` |
+| `npm run dist` | Build `release/mac-arm64/Magpie.app` |
 | `npm run install-app` | `dist` + copy to `/Applications` |
 | `npm test` | Crypto and storage tests |
 
@@ -189,7 +192,7 @@ Settings → Vault → **Import JSON** accepts:
 
 ## 💾 Where data lives
 
-Your data is stored in `~/Library/Application Support/NoteVault/Library/`. You can change this under Settings → Data, for example to an iCloud Drive folder to share it between Macs.
+Your data is stored in `~/Library/Application Support/Magpie/Library/` (or `…/Magpie/Library/` if you used the app before it was renamed; Magpie keeps using that folder). You can change this under Settings → Data, for example to an iCloud Drive folder to share it between Macs.
 
 ```
 notes/<id>.json   one note per file (locked notes are encrypted)
@@ -226,14 +229,14 @@ Built with [Electron](https://www.electronjs.org/), [TipTap](https://tiptap.dev/
 
 ## 🇹🇭 ภาษาไทย
 
-**ดาวน์โหลดไปใช้ได้เลย ไม่ต้อง build เอง:** [NoteVault-mac-arm64.dmg](https://github.com/pucksaeroi-beep/notevault/releases/latest/download/NoteVault-mac-arm64.dmg) (สำหรับ Mac ชิป M1 ขึ้นไป) เปิดไฟล์แล้วลาก NoteVault ไปไว้ใน Applications ตอนเปิดครั้งแรก macOS จะไม่ยอมให้เปิด ให้ไปที่ **System Settings → Privacy & Security** แล้วกด **Open Anyway** (ทำแค่ครั้งเดียว)
+**ดาวน์โหลดไปใช้ได้เลย ไม่ต้อง build เอง:** [Magpie-mac-arm64.dmg](https://github.com/pucksaeroi-beep/magpie/releases/latest/download/Magpie-mac-arm64.dmg) (สำหรับ Mac ชิป M1 ขึ้นไป) เปิดไฟล์แล้วลาก Magpie ไปไว้ใน Applications ตอนเปิดครั้งแรก macOS จะไม่ยอมให้เปิด ให้ไปที่ **System Settings → Privacy & Security** แล้วกด **Open Anyway** (ทำแค่ครั้งเดียว)
 
-**NoteVault** คือแอปจดโน้ตพร้อมตู้เซฟรหัสผ่านสำหรับ Mac ทำงานในเครื่องเท่านั้น ไม่ต้องต่ออินเทอร์เน็ต ไม่ต้องมีบัญชี Apple Developer และไม่ต้องลง Xcode
+**Magpie** (ชื่อเดิม NoteVault) คือแอปจดโน้ตพร้อมตู้เซฟรหัสผ่านสำหรับ Mac ทำงานในเครื่องเท่านั้น ไม่ต้องต่ออินเทอร์เน็ต ไม่ต้องมีบัญชี Apple Developer และไม่ต้องลง Xcode
 
 **ติดตั้ง**
 
 ```bash
-git clone https://github.com/pucksaeroi-beep/notevault.git && cd notevault
+git clone https://github.com/pucksaeroi-beep/magpie.git && cd magpie
 npm install && npm run install-app
 ```
 
@@ -250,6 +253,7 @@ npm install && npm run install-app
   - เข้ารหัสแบบ AES-256 และปลดล็อกด้วย Touch ID ได้
   - แสดงรหัส 2FA และมีตัวสร้างรหัสผ่าน
   - แจ้งรหัสที่อ่อนหรือใช้ซ้ำ
+  - **สร้างชนิดและหมวดหมู่เองได้:** กด **+** ข้าง “ชนิด” เพื่อสร้างชนิดใหม่ (เช่น ประกัน, เซิร์ฟเวอร์) พร้อมไอคอนและช่องเริ่มต้น หรือข้าง “หมวดหมู่” เพื่อเพิ่มหมวด คลิกขวาเพื่อเปลี่ยนชื่อหรือลบ (รายการข้างในไม่ถูกลบ)
   - ล้างคลิปบอร์ดเองหลังคัดลอก
 - **ล็อกโน้ต:** โน้ตแต่ละอันเข้ารหัสได้ด้วยรหัสผ่านหลักเดียวกัน
 

@@ -93,7 +93,7 @@ class Library {
   /** Copy the whole library (notes, assets, encrypted vault) to a timestamped folder. */
   backupTo(destDir) {
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    const dest = path.join(destDir, `NoteVault-backup-${stamp}`);
+    const dest = path.join(destDir, `Magpie-backup-${stamp}`);
     fs.cpSync(this.root, dest, { recursive: true, filter: (src) => !src.endsWith('.tmp') });
     return dest;
   }

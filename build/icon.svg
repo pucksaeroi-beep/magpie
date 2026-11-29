@@ -1,26 +1,70 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#6a5cff"/><stop offset="1" stop-color="#1f8bff"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#3D6BE0"/>
+      <stop offset="0.55" stop-color="#1F3F9E"/>
+      <stop offset="1" stop-color="#121F5C"/>
     </linearGradient>
-    <linearGradient id="pg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#eef1ff"/>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFDF7"/>
+      <stop offset="1" stop-color="#EFE8D8"/>
     </linearGradient>
-    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#0b1a66" flood-opacity=".35"/></filter>
+    <linearGradient id="tail" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#14171F"/>
+      <stop offset="0.45" stop-color="#2A4F9C"/>
+      <stop offset="1" stop-color="#4FD1B8"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFD873"/>
+      <stop offset="1" stop-color="#E9A93A"/>
+    </linearGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#060B2B" flood-opacity="0.45"/>
+    </filter>
   </defs>
-  <rect x="100" y="100" width="824" height="824" rx="190" fill="url(#bg)"/>
+  <!-- macOS squircle, 100 px margin -->
+  <path d="M512 100c218 0 312 0 362 50s50 144 50 362 0 312-50 362-144 50-362 50-312 0-362-50-50-144-50-362 0-312 50-362 144-50 362-50z" fill="url(#bg)"/>
+  <!-- note page -->
   <g filter="url(#sh)">
-    <rect x="262" y="214" width="430" height="560" rx="56" fill="url(#pg)"/>
+    <rect x="236" y="430" width="470" height="400" rx="52" fill="url(#page)"/>
   </g>
-  <rect x="330" y="310" width="250" height="30" rx="15" fill="#6a5cff"/>
-  <rect x="330" y="386" width="294" height="22" rx="11" fill="#c9cff5"/>
-  <rect x="330" y="440" width="260" height="22" rx="11" fill="#c9cff5"/>
-  <rect x="330" y="494" width="200" height="22" rx="11" fill="#c9cff5"/>
+  <rect x="300" y="510" width="230" height="26" rx="13" fill="#3D6BE0"/>
+  <rect x="300" y="574" width="300" height="20" rx="10" fill="#D5CDBA"/>
+  <rect x="300" y="624" width="260" height="20" rx="10" fill="#D5CDBA"/>
+  <rect x="300" y="674" width="190" height="20" rx="10" fill="#D5CDBA"/>
+  <!-- gold lock on the page -->
+  <g>
+    <path d="M622 690v-30a48 48 0 0 1 96 0v30" fill="none" stroke="#E9A93A" stroke-width="22" stroke-linecap="round"/>
+    <rect x="594" y="698" width="152" height="118" rx="26" fill="#0B1440" opacity=".25"/>
+    <rect x="594" y="686" width="152" height="118" rx="26" fill="url(#gold)"/>
+  </g>
+  <circle cx="670" cy="734" r="15" fill="#8A5A12"/>
+  <rect x="664" y="740" width="12" height="32" rx="6" fill="#8A5A12"/>
+  <!-- magpie perched on the page -->
   <g filter="url(#sh)">
-    <circle cx="676" cy="676" r="150" fill="#ffffff"/>
+    <!-- long tail -->
+    <path d="M580 318 L828 214 Q872 198 878 236 Q882 262 856 276 L616 392 Z" fill="url(#tail)"/>
+    <path d="M700 280 L860 226" stroke="#FFFFFF" stroke-opacity=".18" stroke-width="8" stroke-linecap="round"/>
+    <!-- legs -->
+    <path d="M488 392 L478 438 M534 396 L540 438" stroke="#14171F" stroke-width="12" stroke-linecap="round"/>
+    <!-- body -->
+    <ellipse cx="530" cy="330" rx="140" ry="82" transform="rotate(-18 530 330)" fill="#14171F"/>
+    <!-- white belly -->
+    <path d="M430 340 Q470 410 560 392 Q610 380 628 350 Q560 372 500 352 Q456 338 430 340 Z" fill="#FFFFFF"/>
+    <!-- white wing patch -->
+    <ellipse cx="572" cy="300" rx="72" ry="24" transform="rotate(-20 572 300)" fill="#FFFFFF"/>
+    <!-- head -->
+    <circle cx="410" cy="262" r="64" fill="#14171F"/>
+    <!-- beak -->
+    <path d="M352 248 L292 270 L354 282 Z" fill="#14171F"/>
+    <!-- eye -->
+    <circle cx="398" cy="250" r="11" fill="#FFFFFF"/>
+    <circle cx="396" cy="250" r="5" fill="#14171F"/>
   </g>
-  <rect x="606" y="660" width="140" height="104" rx="22" fill="#1f8bff"/>
-  <path d="M630 662v-34a46 46 0 0 1 92 0v34" fill="none" stroke="#1f8bff" stroke-width="22" stroke-linecap="round"/>
-  <circle cx="676" cy="706" r="14" fill="#fff"/>
-  <rect x="670" y="710" width="12" height="28" rx="6" fill="#fff"/>
+  <!-- the shiny thing it found: a small gold key in its beak -->
+  <g>
+    <path d="M300 274 L300 326" stroke="#FFD873" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="300" cy="346" r="22" fill="none" stroke="#FFD873" stroke-width="12"/>
+    <path d="M300 296 L316 296 M300 312 L312 312" stroke="#FFD873" stroke-width="10" stroke-linecap="round"/>
+  </g>
 </svg>

@@ -7,7 +7,7 @@ const channels = [
   'lib:saveAsset', 'lib:pickImage', 'lib:chooseFolder', 'lib:resetFolder', 'lib:reveal', 'lib:backup', 'lib:seedSamples',
   'file:saveText', 'file:savePdf', 'file:openText', 'file:openJson',
   'vault:status', 'vault:create', 'vault:unlock', 'vault:unlockTouchId', 'vault:setTouchId', 'vault:lock', 'vault:items',
-  'vault:saveItem', 'vault:deleteItem', 'vault:import', 'vault:export', 'vault:changePassword',
+  'vault:saveItem', 'vault:deleteItem', 'vault:meta', 'vault:saveMeta', 'vault:renameCategory', 'vault:import', 'vault:export', 'vault:changePassword',
   'clip:copy', 'settings:get', 'settings:set', 'theme:set', 'open:external',
 ];
 const api = {};

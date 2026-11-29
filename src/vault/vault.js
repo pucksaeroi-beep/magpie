@@ -1,4 +1,4 @@
-import { h, icon, add, clear, toast, popupMenu, popover, closeMenu, confirm, modal, emojiPicker, uid, fmtDate } from '../ui/h.js';
+import { h, icon, add, clear, toast, popupMenu, popover, closeMenu, confirm, modal, prompt, emojiPicker, uid, fmtDate } from '../ui/h.js';
 import { strength, generate, totp } from './tools.js';
 
 export const TEMPLATES = {
@@ -15,12 +15,28 @@ const CATEGORY_SUGGEST = ['อีเมล', 'โซเชียล', 'ธนา
 const isSecretKind = (k) => k === 'password' || k === 'pin' || k === 'totp';
 
 export function createVault(app) {
-  const V = { status: null, items: [], filter: 'all', selectedId: null, editing: null, query: '', revealed: new Set(), sort: 'title' };
+  const V = { status: null, items: [], types: [], cats: [], filter: 'all', selectedId: null, editing: null, query: '', revealed: new Set(), sort: 'title' };
   let totpTimer = null;
   const settings = () => app.settings;
 
   async function refreshStatus() { V.status = await window.nv.vault.status(); return V.status; }
-  async function loadItems() { V.items = V.status?.unlocked ? await window.nv.vault.items() : []; }
+  async function loadItems() {
+    V.items = V.status?.unlocked ? await window.nv.vault.items() : [];
+    const m = V.status?.unlocked ? await window.nv.vault.meta() : { types: [], categories: [] };
+    V.types = m.types; V.cats = m.categories;
+  }
+  /** Built-in types plus the ones the user made. */
+  function types() {
+    const out = { ...TEMPLATES };
+    for (const t of V.types) out[t.id] = { label: t.label, icon: t.icon, fields: t.fields, custom: true };
+    return out;
+  }
+  const typeOf = (k) => types()[k] || TEMPLATES.other;
+  function setMeta(m) { V.types = m.types; V.cats = m.categories; if (m.items) V.items = m.items; }
+  async function saveMeta(types = V.types, categories = V.cats) {
+    try { setMeta(await window.nv.vault.saveMeta({ types, categories })); return true; } catch (e) { toast(e.message, 'error'); return false; }
+  }
+  function allCats() { return [...new Set([...V.cats, ...V.items.map((x) => x.category).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'th')); }
 
   function onLocked() {
     V.items = []; V.editing = null; V.revealed.clear(); V.selectedId = null;
@@ -59,26 +75,115 @@ export function createVault(app) {
   // ---------------- sidebar ----------------
   function sidebarItems() {
     if (!V.status?.unlocked) return [];
-    const types = Object.entries(TEMPLATES).map(([k, t]) => ({ id: 'type:' + k, label: t.label, emoji: t.icon, count: V.items.filter((x) => x.type === k).length })).filter((x) => x.count);
-    const cats = [...new Set(V.items.map((x) => x.category || 'ไม่มีหมวด'))].sort((a, b) => a.localeCompare(b, 'th'))
-      .map((c) => ({ id: 'cat:' + c, label: c, icon: 'tag', count: V.items.filter((x) => (x.category || 'ไม่มีหมวด') === c).length }));
+    const typeRows = Object.entries(types()).map(([k, t]) => ({ id: 'type:' + k, label: t.label, emoji: t.icon, custom: t.custom, count: V.items.filter((x) => x.type === k).length,
+      onContext: (e) => typeMenu(k, e) })).filter((x) => x.count || x.custom);
+    const names = allCats();
+    if (V.items.some((x) => !x.category)) names.push('ไม่มีหมวด');
+    const cats = names.map((c) => ({ id: 'cat:' + c, label: c, icon: 'tag', count: V.items.filter((x) => (x.category || 'ไม่มีหมวด') === c).length,
+      onContext: c === 'ไม่มีหมวด' ? null : (e) => catMenu(c, e) }));
     return {
       main: [{ id: 'all', label: 'ทั้งหมด', icon: 'vault', count: V.items.length }, { id: 'fav', label: 'รายการโปรด', icon: 'star', count: V.items.filter((x) => x.favorite).length }],
-      types, cats,
+      types: typeRows, cats,
       health: [{ id: 'weak', label: 'รหัสอ่อน', icon: 'shieldAlert', count: weakIds().size, warn: true }, { id: 'dup', label: 'รหัสซ้ำ', icon: 'copy', count: dupIds().size, warn: true }],
     };
+  }
+
+  // ---------------- the user's own types and categories ----------------
+  /** Make (t = null) or edit one of the user's types. Resolves to its id, or null if cancelled. */
+  async function typeDialog(t = null, opts = {}) {
+    const draft = t ? structuredClone(t) : { id: 'c_' + uid('t').replace(/[^\w-]/g, ''), label: '', icon: '🔑', fields: [['ชื่อผู้ใช้', 'text'], ['รหัสผ่าน', 'password']] };
+    const name = h('input', { class: 'input', placeholder: 'ชื่อชนิด เช่น ประกัน, เซิร์ฟเวอร์, Crypto wallet', value: draft.label });
+    const emo = h('button', { class: 'btn type-emoji', title: 'ไอคอน' }, draft.icon);
+    emo.addEventListener('click', () => emojiPicker(emo, (e) => { draft.icon = e || '🔑'; emo.textContent = draft.icon; }, false));
+    const list = h('div', { class: 'type-fields' });
+    const draw = () => {
+      clear(list);
+      draft.fields.forEach((f, i) => {
+        const lab = h('input', { class: 'input small', placeholder: 'ชื่อช่อง', value: f[0] });
+        lab.addEventListener('input', () => { f[0] = lab.value; });
+        const kind = h('select', { class: 'input small kind' }, KINDS.map(([k, l]) => h('option', { value: k, selected: k === f[1] }, l)));
+        kind.addEventListener('change', () => { f[1] = kind.value; });
+        list.append(h('div', { class: 'type-field' }, lab, kind,
+          h('button', { class: 'icon-btn danger', title: 'ลบช่อง', onclick: () => { draft.fields.splice(i, 1); draw(); } }, icon('trash'))));
+      });
+    };
+    draw();
+    const body = [
+      h('div', { class: 'type-head' }, emo, name),
+      h('div', { class: 'section-label' }, 'ช่องเริ่มต้นของรายการชนิดนี้'),
+      list,
+      h('button', { class: 'btn small ghost', onclick: () => { draft.fields.push(['', 'text']); draw(); list.lastChild?.querySelector('input')?.focus(); } }, icon('plus'), 'เพิ่มช่อง'),
+    ];
+    const ok = await modal(t ? 'แก้ไขชนิด' : 'ชนิดใหม่', body, [
+      { label: 'ยกเลิก', value: false },
+      { label: t ? 'บันทึก' : 'สร้าง', primary: true, onClick: (close) => { if (!name.value.trim()) { name.focus(); toast('ใส่ชื่อชนิดก่อน', 'error'); return; } close(true); } },
+    ], { class: 'type-dialog' });
+    if (!ok) return null;
+    draft.label = name.value.trim();
+    draft.fields = draft.fields.filter((f) => f[0].trim());
+    const next = t ? V.types.map((x) => (x.id === t.id ? draft : x)) : [...V.types, draft];
+    if (!(await saveMeta(next))) return null;
+    toast(t ? 'บันทึกชนิดแล้ว' : `สร้างชนิด “${draft.label}” แล้ว`);
+    if (!opts.keepView) { if (!t) V.filter = 'type:' + draft.id; app.renderAll(); } else app.renderSidebar();
+    return draft.id;
+  }
+
+  function typeMenu(k, at) {
+    const t = V.types.find((x) => x.id === k);
+    const n = V.items.filter((x) => x.type === k).length;
+    popupMenu([
+      { label: 'เพิ่มรายการชนิดนี้', icon: 'plus', onClick: () => newItem(k) },
+      ...(t ? [
+        { label: 'แก้ไขชนิด', icon: 'edit', onClick: () => typeDialog(t) },
+        '-',
+        { label: 'ลบชนิด', icon: 'trash', danger: true, onClick: async () => {
+          if (!(await confirm('ลบชนิดนี้?', n ? `${n} รายการจะเปลี่ยนเป็นชนิด “อื่น ๆ” (ข้อมูลไม่ถูกลบ)` : 'ยังไม่มีรายการชนิดนี้', 'ลบ', true))) return;
+          if (await saveMeta(V.types.filter((x) => x.id !== k))) { if (V.filter === 'type:' + k) V.filter = 'all'; app.renderAll(); }
+        } }] : [{ label: 'ชนิดในตัวแก้ไม่ได้ สร้างชนิดใหม่แทนได้', disabled: true }]),
+    ], at);
+  }
+
+  async function addCategory() {
+    const name = (await prompt('หมวดหมู่ใหม่', '', { placeholder: 'ชื่อหมวดหมู่ เช่น งาน, ครอบครัว' }))?.trim();
+    if (!name) return;
+    if (name === 'ไม่มีหมวด') return toast('ใช้ชื่อนี้ไม่ได้', 'error');
+    if (!allCats().includes(name) && !(await saveMeta(V.types, [...V.cats, name]))) return;
+    V.filter = 'cat:' + name; V.query = '';
+    app.renderAll();
+  }
+
+  async function renameCat(from, to) {
+    try { setMeta(await window.nv.vault.renameCategory(from, to)); } catch (e) { toast(e.message, 'error'); return; }
+    if (V.filter === 'cat:' + from) V.filter = to ? 'cat:' + to : 'all';
+    app.renderAll();
+  }
+
+  function catMenu(c, at) {
+    const n = V.items.filter((x) => x.category === c).length;
+    popupMenu([
+      { label: 'เพิ่มรายการในหมวดนี้', icon: 'plus', onClick: () => { V.filter = 'cat:' + c; newItemMenu(at); } },
+      { label: 'เปลี่ยนชื่อ', icon: 'edit', onClick: async () => {
+        const v = (await prompt('เปลี่ยนชื่อหมวดหมู่', c))?.trim();
+        if (v && v !== c && v !== 'ไม่มีหมวด') renameCat(c, v);
+      } },
+      '-',
+      { label: 'ลบหมวดหมู่', icon: 'trash', danger: true, onClick: async () => {
+        if (!(await confirm('ลบหมวดหมู่?', n ? `${n} รายการจะไม่มีหมวด (ข้อมูลไม่ถูกลบ)` : 'หมวดนี้ว่างอยู่', 'ลบ', true))) return;
+        renameCat(c, '');
+      } },
+    ], at);
   }
 
   // ---------------- list pane ----------------
   function itemSubtitle(it) {
     const f = it.fields.find((x) => !isSecretKind(x.kind) && x.value && x.kind !== 'multiline');
-    return f ? f.value : it.category || TEMPLATES[it.type]?.label || '';
+    return f ? f.value : it.category || typeOf(it.type).label || '';
   }
 
   function renderList(pane) {
     clear(pane);
     const titleMap = { all: 'รหัสผ่านทั้งหมด', fav: 'รายการโปรด', weak: 'รหัสอ่อน', dup: 'รหัสซ้ำ' };
-    const title = titleMap[V.filter] || (V.filter.startsWith('type:') ? TEMPLATES[V.filter.slice(5)]?.label : V.filter.slice(4));
+    const title = titleMap[V.filter] || (V.filter.startsWith('type:') ? typeOf(V.filter.slice(5)).label : V.filter.slice(4));
     const list = filtered();
     const search = h('input', { class: 'search', placeholder: 'ค้นหารหัสผ่าน', value: V.query, type: 'search' });
     search.addEventListener('input', () => { V.query = search.value; renderRows(); });
@@ -103,7 +208,7 @@ export function createVault(app) {
       const dups = dupIds(), weak = weakIds();
       for (const it of items) {
         const row = h('div', { class: 'row vault-row' + (it.id === V.selectedId ? ' active' : ''), tabindex: '-1' },
-          h('div', { class: 'row-icon' }, it.icon || TEMPLATES[it.type]?.icon || '🔑'),
+          h('div', { class: 'row-icon' }, it.icon || typeOf(it.type).icon || '🔑'),
           h('div', { class: 'row-main' },
             h('div', { class: 'row-title' }, it.title, it.favorite ? icon('starFill', 'row-star') : null),
             h('div', { class: 'row-sub' }, itemSubtitle(it))),
@@ -144,11 +249,11 @@ export function createVault(app) {
   }
 
   function newItemMenu(anchor) {
-    popupMenu([{ header: 'เพิ่มรายการใหม่' }, ...Object.entries(TEMPLATES).map(([k, t]) => ({ label: t.label, icon: t.icon, onClick: () => newItem(k) }))], anchor);
+    popupMenu([{ header: 'เพิ่มรายการใหม่' }, ...Object.entries(types()).map(([k, t]) => ({ label: t.label, icon: t.icon, onClick: () => newItem(k) })), '-', { label: 'สร้างชนิดใหม่…', icon: 'plus', onClick: () => typeDialog() }], anchor);
   }
 
   function newItem(type = 'login') {
-    const t = TEMPLATES[type];
+    const t = typeOf(type);
     const cat = V.filter.startsWith('cat:') && V.filter !== 'cat:ไม่มีหมวด' ? V.filter.slice(4) : '';
     V.selectedId = null;
     startEdit({ id: null, type, title: '', category: cat, icon: '', favorite: V.filter === 'fav', notes: '',
@@ -237,6 +342,7 @@ export function createVault(app) {
   async function tryTouchId() {
     const r = await window.nv.vault.unlockTouchId();
     if (r.ok) await afterUnlock();
+    else if (r.reset) { toast('ใส่รหัสผ่านหลักครั้งนี้ แล้วเปิด Touch ID ใหม่ได้ในตั้งค่า', 'error'); await refreshStatus(); app.renderAll(); }
     else if (!r.cancelled) toast('Touch ID ใช้ไม่ได้ ใส่รหัสผ่านแทน', 'error');
   }
 
@@ -254,7 +360,7 @@ export function createVault(app) {
   }
 
   function detailView(it) {
-    const t = TEMPLATES[it.type] || TEMPLATES.other;
+    const t = typeOf(it.type);
     const dups = dupIds();
     const fields = h('div', { class: 'fields' });
     const totpEls = [];
@@ -350,13 +456,32 @@ export function createVault(app) {
     const isNew = !d.id;
     const title = h('input', { class: 'input title-input', placeholder: 'ชื่อรายการ เช่น Gmail, ธนาคาร…', value: d.title });
     title.addEventListener('input', () => { d.title = title.value; });
-    const iconBtn = h('button', { class: 'hero-icon btn-icon', title: 'เปลี่ยนไอคอน' }, d.icon || TEMPLATES[d.type]?.icon || '🔑');
-    iconBtn.addEventListener('click', () => emojiPicker(iconBtn, (e) => { d.icon = e; iconBtn.textContent = e || TEMPLATES[d.type]?.icon; }));
-    const typeSel = h('select', { class: 'input' }, Object.entries(TEMPLATES).map(([k, t]) => h('option', { value: k, selected: k === d.type }, t.icon + ' ' + t.label)));
-    typeSel.addEventListener('change', () => { d.type = typeSel.value; if (!d.icon) iconBtn.textContent = TEMPLATES[d.type].icon; });
-    const cats = [...new Set([...V.items.map((x) => x.category).filter(Boolean), ...CATEGORY_SUGGEST])];
+    const iconBtn = h('button', { class: 'hero-icon btn-icon', title: 'เปลี่ยนไอคอน' }, d.icon || typeOf(d.type).icon || '🔑');
+    iconBtn.addEventListener('click', () => emojiPicker(iconBtn, (e) => { d.icon = e; iconBtn.textContent = e || typeOf(d.type).icon; }));
+    const typeSel = h('select', { class: 'input' });
+    const fillTypes = () => {
+      clear(typeSel);
+      typeSel.append(...Object.entries(types()).map(([k, t]) => h('option', { value: k, selected: k === d.type }, t.icon + ' ' + t.label)),
+        h('option', { value: '__new' }, '＋ สร้างชนิดใหม่…'));
+      typeSel.value = d.type;
+    };
+    fillTypes();
+    typeSel.addEventListener('change', async () => {
+      if (typeSel.value === '__new') {
+        const id = await typeDialog(null, { keepView: true });
+        if (id) {
+          d.type = id;
+          // a new, still-empty item takes the new type's fields
+          if (!d.fields.some((f) => f.value)) d.fields = typeOf(id).fields.map(([label, kind]) => ({ id: uid('f'), label, kind, value: '' }));
+          drawFields();
+        }
+        fillTypes();
+      } else d.type = typeSel.value;
+      if (!d.icon) iconBtn.textContent = typeOf(d.type).icon;
+    });
+    const cats = [...new Set([...allCats(), ...CATEGORY_SUGGEST])];
     const catList = h('datalist', { id: 'cat-list' }, cats.map((c) => h('option', { value: c })));
-    const cat = h('input', { class: 'input', placeholder: 'หมวดหมู่', value: d.category, list: 'cat-list' });
+    const cat = h('input', { class: 'input', placeholder: 'เลือก หรือพิมพ์หมวดหมู่ใหม่', value: d.category, list: 'cat-list' });
     cat.addEventListener('input', () => { d.category = cat.value; });
 
     const fieldsEl = h('div', { class: 'edit-fields' });
@@ -501,6 +626,6 @@ export function createVault(app) {
     } catch (e) { toast('นำเข้าไม่ได้: ' + e.message, 'error'); }
   }
 
-  return { V, refreshStatus, loadItems, onLocked, sidebarItems, renderList, renderMain, newItem, newItemMenu, openGenerator, importJson, tryTouchId, move,
+  return { V, refreshStatus, loadItems, onLocked, sidebarItems, renderList, renderMain, newItem, newItemMenu, openGenerator, importJson, tryTouchId, move, typeDialog, addCategory,
     isUnlocked: () => !!V.status?.unlocked, focusSearch: () => V.searchEl?.focus() };
 }

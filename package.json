@@ -1,7 +1,7 @@
 {
-  "name": "notevault",
-  "productName": "NoteVault",
-  "version": "1.0.0",
+  "name": "magpie",
+  "productName": "Magpie",
+  "version": "1.1.0",
   "description": "Local-first rich notes + encrypted password vault for macOS",
   "main": "electron/main.cjs",
   "type": "module",
@@ -17,8 +17,8 @@
     "release": "npm run dist && node scripts/release.mjs"
   },
   "build": {
-    "appId": "local.notevault.app",
-    "productName": "NoteVault",
+    "appId": "local.magpie.app",
+    "productName": "Magpie",
     "directories": {
       "output": "release",
       "buildResources": "build"

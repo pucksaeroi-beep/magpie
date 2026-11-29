@@ -10,9 +10,14 @@ const vault = require('./vault.cjs');
 const { Library } = require('./library.cjs');
 const mock = require('./mock.cjs');
 
-app.setName('NoteVault');
+app.setName('Magpie');
 // Test hooks: a throwaway data dir + a scripted run (see scripts/shot.mjs). Ignored in normal use.
 if (process.env.NV_USER_DATA) app.setPath('userData', process.env.NV_USER_DATA);
+else {
+  // The app was called NoteVault before 1.1: keep using that data folder so notes and the vault stay where they are.
+  const old = path.join(app.getPath('appData'), 'NoteVault');
+  if (fs.existsSync(old)) app.setPath('userData', old);
+}
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 const DIST = path.join(__dirname, '..', 'dist');
 const CONFIG = path.join(app.getPath('userData'), 'config.json');
@@ -47,7 +52,7 @@ function htmlToText(html) {
 
 // ---------------- vault session (DEK lives only in main-process memory) ----------------
 let dek = null;
-let doc = null; // { items: [] }
+let doc = null; // { items: [], types: [], categories: [] }
 let failed = 0;
 let lockedUntil = 0;
 
@@ -127,11 +132,11 @@ async function runScript(file) {
 function send(cmd, arg) { win?.webContents.send('menu', cmd, arg); }
 function buildMenu() {
   const t = [
-    { label: 'NoteVault', submenu: [
-      { role: 'about', label: 'เกี่ยวกับ NoteVault' }, { type: 'separator' },
+    { label: 'Magpie', submenu: [
+      { role: 'about', label: 'เกี่ยวกับ Magpie' }, { type: 'separator' },
       { label: 'ตั้งค่า…', accelerator: 'Cmd+,', click: () => send('settings') }, { type: 'separator' },
-      { role: 'hide', label: 'ซ่อน NoteVault' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
-      { role: 'quit', label: 'ออกจาก NoteVault' }] },
+      { role: 'hide', label: 'ซ่อน Magpie' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
+      { role: 'quit', label: 'ออกจาก Magpie' }] },
     { label: 'ไฟล์', submenu: [
       { label: 'โน้ตใหม่', accelerator: 'Cmd+N', click: () => send('new-note') },
       { label: 'โฟลเดอร์ใหม่', accelerator: 'Cmd+Shift+N', click: () => send('new-folder') },
@@ -285,13 +290,18 @@ function registerIpc() {
   handle('vault:unlockTouchId', async () => {
     const blob = config.touchId?.[lib.root];
     if (!blob || !touchIdAvailable()) return { ok: false };
-    try { await systemPreferences.promptTouchID('ปลดล็อกตู้เซฟ NoteVault'); } catch { return { ok: false, cancelled: true }; }
+    try { await systemPreferences.promptTouchID('ปลดล็อกตู้เซฟ Magpie'); } catch { return { ok: false, cancelled: true }; }
     try {
       const k = Buffer.from(safeStorage.decryptString(Buffer.from(blob, 'base64')), 'base64');
       if (!vault.verify(lib.root, k)) return { ok: false };
       dek = k; doc = vault.load(lib.root, dek); failed = 0;
       return { ok: true };
-    } catch { return { ok: false }; }
+    } catch {
+      // Saved by an older build (e.g. under the old app name) whose key this build can't read: turn Touch ID off
+      // so the user unlocks with the master password once and can switch it back on in Settings.
+      delete config.touchId[lib.root]; saveConfig();
+      return { ok: false, reset: true };
+    }
   });
   handle('vault:setTouchId', (on) => {
     requireUnlocked();
@@ -305,7 +315,7 @@ function registerIpc() {
   handle('vault:items', () => { requireUnlocked(); return doc.items; });
   handle('vault:saveItem', (raw) => {
     requireUnlocked();
-    const item = vault.sanitizeItem(raw);
+    const item = vault.sanitizeItem(raw, (doc.types || []).map((t) => t.id));
     const i = doc.items.findIndex((x) => x.id === item.id);
     if (i >= 0) { item.createdAt = doc.items[i].createdAt; doc.items[i] = item; } else doc.items.unshift(item);
     vault.save(lib.root, dek, doc);
@@ -319,10 +329,27 @@ function registerIpc() {
   });
   handle('vault:import', (list) => {
     requireUnlocked();
-    const items = (Array.isArray(list) ? list : []).map((x) => vault.sanitizeItem({ ...x, id: undefined }));
+    const ids = (doc.types || []).map((t) => t.id);
+    const items = (Array.isArray(list) ? list : []).map((x) => vault.sanitizeItem({ ...x, id: undefined }, ids));
     doc.items = [...items, ...doc.items];
     vault.save(lib.root, dek, doc);
     return items.length;
+  });
+  handle('vault:meta', () => { requireUnlocked(); return vault.sanitizeMeta(doc); });
+  handle('vault:saveMeta', (raw) => {
+    requireUnlocked();
+    const m = vault.sanitizeMeta(raw);
+    const gone = (doc.types || []).filter((t) => !m.types.some((x) => x.id === t.id));
+    for (const t of gone) vault.removeType(doc, t.id);
+    doc.types = m.types; doc.categories = m.categories;
+    vault.save(lib.root, dek, doc);
+    return { ...m, items: doc.items };
+  });
+  handle('vault:renameCategory', (from, to) => {
+    requireUnlocked();
+    vault.renameCategory(doc, String(from), String(to || '').trim().slice(0, 100));
+    vault.save(lib.root, dek, doc);
+    return { ...vault.sanitizeMeta(doc), items: doc.items };
   });
   handle('vault:export', async () => {
     requireUnlocked();

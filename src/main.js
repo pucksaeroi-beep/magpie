@@ -538,8 +538,11 @@ function renderSidebar() {
     const pick = (id) => () => { vault.V.filter = id; vault.V.query = ''; renderSidebar(); renderList(); };
     if (items.main) {
       add(body, ...items.main.map((x) => navItem({ ...x, onClick: pick(x.id) })));
-      if (items.types.length) add(body, section('ชนิด'), ...items.types.map((x) => navItem({ ...x, onClick: pick(x.id) })));
-      if (items.cats.length) add(body, section('หมวดหมู่'), ...items.cats.map((x) => navItem({ ...x, onClick: pick(x.id) })));
+      add(body, section('ชนิด', h('button', { class: 'icon-btn tiny', title: 'สร้างชนิดใหม่', onclick: () => vault.typeDialog() }, icon('plus'))),
+        ...items.types.map((x) => navItem({ ...x, onClick: pick(x.id) })));
+      add(body, section('หมวดหมู่', h('button', { class: 'icon-btn tiny', title: 'หมวดหมู่ใหม่', onclick: () => vault.addCategory() }, icon('plus'))),
+        ...items.cats.map((x) => navItem({ ...x, onClick: pick(x.id) })),
+        !items.cats.length ? h('button', { class: 'nav-empty', onclick: () => vault.addCategory() }, '+ สร้างหมวดหมู่') : null);
       add(body, section('ตรวจสุขภาพรหัสผ่าน'), ...items.health.map((x) => navItem({ ...x, onClick: pick(x.id) })));
     } else {
       add(body, h('div', { class: 'sb-note muted' }, vault.V.status?.exists ? 'ตู้เซฟล็อกอยู่ ใส่รหัสผ่านหลักเพื่อเปิด' : 'ยังไม่มีตู้เซฟ ตั้งรหัสผ่านหลักเพื่อเริ่มใช้'));
