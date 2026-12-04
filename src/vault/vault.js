@@ -333,6 +333,9 @@ export function createVault(app) {
     pw.addEventListener('keydown', (e) => e.key === 'Enter' && go());
     const touch = V.status.touchIdEnabled && V.status.touchIdAvailable
       ? h('button', { class: 'btn big', onclick: () => tryTouchId() }, icon('fingerprint'), 'Touch ID') : null;
+    if (V.aiAsk) card.append(h('div', { class: 'ai-ask' }, h('span', { class: 'ai-ask-ic' }, '🤖'),
+      h('div', { class: 'ai-ask-text' }, h('b', {}, 'AI ขอปลดล็อกตู้เซฟ'), h('small', {}, `เพื่อ${V.aiAsk} — ปลดล็อกเพื่ออนุญาต`)),
+      h('button', { class: 'btn small', onclick: () => window.nv.mcp.unlockCancel() }, 'ไม่อนุญาต')));
     card.append(h('div', { class: 'lock-icon' }, icon('lock')), h('h2', {}, 'ตู้เซฟล็อกอยู่'),
       h('p', { class: 'muted' }, 'ใส่รหัสผ่านหลักเพื่อดูรหัสผ่าน'), pw, err, h('div', { class: 'lock-actions' }, btn, touch));
     setTimeout(() => pw.focus(), 50);

@@ -43,13 +43,14 @@ test('MCP over HTTP', async (t) => {
 
   const settings = normalize({ enabled: true, port: PORT, token: 'tok' });
   const asked = [];
+  let unlockAnswer = () => false;
   let answer = 'once';
   const changed = [];
   const server = new McpServer({
     settings: () => settings, lib: () => lib, vault: () => session,
     saveVault: (st) => vault.save(dir, st.dek, st.doc),
     confirm: async (x) => { asked.push(x); return answer; },
-    changed: (k, id) => changed.push([k, id]), activity: () => {}, needUnlock: () => {},
+    changed: (k, id) => changed.push([k, id]), activity: () => {}, needUnlock: () => {}, requestUnlock: async () => unlockAnswer(),
   });
   await server.start();
   t.after(async () => { await server.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -96,7 +97,10 @@ test('MCP over HTTP', async (t) => {
     const keep = session; session = null;
     const r = await call('read_note', { id: 'n-secret' });
     assert.ok(r.error && /locked/.test(r.text));
-    session = keep;
+    // the user unlocks in the app when asked
+    unlockAnswer = () => { session = keep; return true; };
+    assert.match((await call('read_note', { id: 'n-secret' })).json.markdown, /ข้อความลับ/);
+    unlockAnswer = () => false;
   });
 
   await t.test('notes write with approval', async () => {

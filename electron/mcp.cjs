@@ -162,6 +162,7 @@ class McpServer {
     if (v.access !== 'off') {
       const fields = { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Existing field id (update only).' }, label: { type: 'string' }, value: { type: 'string' }, kind: { type: 'string', enum: KINDS }, new_label: { type: 'string', description: 'Rename (update only).' } } } };
       t.push(
+        { name: 'unlock_vault', title: 'Ask the user to unlock the vault', description: 'Shows Magpie\'s unlock screen with a note that you are asking; the user types the master password or uses Touch ID in the app (never ask for it in chat). Waits up to 2 minutes. Other vault tools do this by themselves when the vault is locked.', inputSchema: { type: 'object', properties: { reason: { type: 'string', description: 'Short reason shown to the user.' } } }, annotations: ro },
         { name: 'list_vault_items', title: 'List password vault items', description: 'Vault items with id, title, type, category and their fields. Secret values (passwords, PINs, 2FA) are never in this list; use get_vault_item.', inputSchema: { type: 'object', properties: { query: { type: 'string' }, category: { type: 'string' }, type: { type: 'string' } } }, annotations: ro },
         { name: 'get_vault_item', title: 'Get one vault item', description: v.secrets ? 'One vault item with all field values, including passwords, and the current 2FA code. The user may be asked to approve first.' : 'One vault item. The user does not share secret values (passwords, PINs, 2FA, item notes), so they come back hidden.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: ro },
         { name: 'list_vault_categories', title: 'List vault categories and types', description: 'Vault categories and item types (built-in and the user\'s own, with their default fields).', inputSchema: { type: 'object', properties: {} }, annotations: ro },
@@ -213,8 +214,18 @@ class McpServer {
       };
     }
     if (['list_folders', 'list_notes', 'read_note', 'create_note', 'update_note', 'trash_note'].includes(name)) return this.notes(name, a, entry, s.notes);
-    if (['list_vault_items', 'get_vault_item', 'list_vault_categories', 'create_vault_item', 'update_vault_item', 'delete_vault_item'].includes(name)) return this.vault(name, a, entry, s.vault);
+    if (['unlock_vault', 'list_vault_items', 'get_vault_item', 'list_vault_categories', 'create_vault_item', 'update_vault_item', 'delete_vault_item'].includes(name)) return this.vault(name, a, entry, s.vault);
     throw new UserError(`Unknown tool: ${name}`);
+  }
+
+  /** The vault session; when locked, ask the user to unlock it in Magpie and wait (they type the password there, never here). */
+  async session(why) {
+    let st = this.deps.vault();
+    if (st) return st;
+    if (this.deps.requestUnlock && await this.deps.requestUnlock(why)) st = this.deps.vault();
+    if (st) return st;
+    this.deps.needUnlock?.();
+    throw denied('The Magpie vault is locked and the user did not unlock it. Ask them to unlock it in Magpie (or call unlock_vault again when they are ready). Never ask for the master password in chat.');
   }
 
   // ---------------- notes ----------------
@@ -240,16 +251,14 @@ class McpServer {
     return n;
   }
   /** Body of a note, decrypting a locked one with the session key. */
-  body(n) {
+  async body(n) {
     if (!n.locked) return { html: n.html || '', text: n.text || '' };
-    const st = this.deps.vault();
-    if (!st) { this.deps.needUnlock?.(); throw denied('This note is locked and the Magpie vault is locked. Ask the user to unlock the vault in Magpie.'); }
+    const st = await this.session(`เปิดโน้ตที่ล็อก “${n.title || n.id}”`);
     return vault.openJson(st.dek, n.enc);
   }
-  saveNote(n, html, text) {
+  async saveNote(n, html, text) {
     if (n.locked) {
-      const st = this.deps.vault();
-      if (!st) { this.deps.needUnlock?.(); throw denied('This note is locked and the Magpie vault is locked. Ask the user to unlock the vault in Magpie.'); }
+      const st = await this.session(`แก้โน้ตที่ล็อก “${n.title || n.id}”`);
       const { html: _h, ...meta } = n;
       return this.deps.lib().saveNote({ ...meta, text: '', enc: vault.sealJson(st.dek, { html, text }) });
     }
@@ -287,7 +296,7 @@ class McpServer {
     if (name === 'read_note') {
       const n = this.getNote(p, a.id);
       entry.target = n.title || n.id;
-      const b = this.body(n);
+      const b = await this.body(n);
       return { id: n.id, title: n.title || '', icon: n.icon || undefined, folder: fname(n.folderId), tags: n.tags || [], pinned: !!n.pinned, locked: !!n.locked, trashed: !!n.trashedAt,
         created: new Date(n.createdAt).toISOString(), updated: new Date(n.updatedAt).toISOString(),
         [a.format === 'html' ? 'html' : 'markdown']: a.format === 'html' ? b.html : fmt.htmlToMarkdown(b.html) };
@@ -310,8 +319,8 @@ class McpServer {
     entry.target = n.title || n.id;
     if (name === 'trash_note') {
       await this.ask('write', `AI ต้องการย้ายโน้ต “${n.title || n.id}” ไปถังขยะ`, 'กู้คืนได้จากถังขยะใน Magpie');
-      const b = this.body(n);
-      this.saveNote({ ...n, trashedAt: Date.now(), pinned: false }, b.html, b.text);
+      const b = await this.body(n);
+      await this.saveNote({ ...n, trashedAt: Date.now(), pinned: false }, b.html, b.text);
       this.deps.changed?.('notes', n.id);
       return { id: n.id, trashed: true };
     }
@@ -322,7 +331,7 @@ class McpServer {
     if (a.folder !== undefined) patch.folderId = this.resolveFolder(p, a.folder) || null;
     if (Array.isArray(a.tags)) patch.tags = a.tags.map((x) => String(x).slice(0, 60)).slice(0, 30);
     if (a.pinned != null) patch.pinned = !!a.pinned;
-    const old = this.body(n);
+    const old = await this.body(n);
     let html = old.html;
     if (a.markdown != null) html = fmt.markdownToHtml(a.markdown);
     if (a.append_markdown) html = (html || '') + fmt.markdownToHtml(a.append_markdown);
@@ -330,7 +339,7 @@ class McpServer {
       patch.tags && `แท็ก: ${patch.tags.join(', ')}`, patch.pinned != null && (patch.pinned ? 'ปักหมุด' : 'เลิกปักหมุด'),
       a.markdown != null && `เขียนเนื้อหาใหม่ทั้งหมด:\n${String(a.markdown).slice(0, 600)}`, a.append_markdown && `ต่อท้าย:\n${String(a.append_markdown).slice(0, 600)}`].filter(Boolean);
     await this.ask('write', `AI ต้องการแก้โน้ต “${n.title || n.id}”`, what.join('\n') || '(ไม่มีการเปลี่ยนแปลง)');
-    const meta = this.saveNote({ ...n, ...patch, updatedAt: Date.now() }, html, fmt.htmlToText(html));
+    const meta = await this.saveNote({ ...n, ...patch, updatedAt: Date.now() }, html, fmt.htmlToText(html));
     this.deps.changed?.('notes', n.id);
     return { id: n.id, title: meta.title, folder: fname(meta.folderId), updated: true };
   }
@@ -338,8 +347,12 @@ class McpServer {
   // ---------------- vault ----------------
   async vault(name, a, entry, p) {
     if (p.access === 'off') throw denied('The user does not share the password vault.');
-    const st = this.deps.vault();
-    if (!st) { this.deps.needUnlock?.(); throw denied('The Magpie vault is locked. Ask the user to unlock it in Magpie (Touch ID or master password), then try again.'); }
+    if (name === 'unlock_vault') {
+      if (this.deps.vault() && !this.deps.vault().background) return { unlocked: true, note: 'Already unlocked.' };
+      if (!this.deps.requestUnlock || !(await this.deps.requestUnlock(String(a.reason || '').slice(0, 200)))) throw denied('The user did not unlock the vault (cancelled or timed out).');
+      return { unlocked: true };
+    }
+    const st = await this.session(name === 'get_vault_item' ? 'ดูรายการในตู้เซฟ' : 'ใช้ตู้เซฟ');
     const doc = st.doc;
     const userTypes = doc.types || [];
     const typeLabel = (id) => userTypes.find((t) => t.id === id)?.label || id;
@@ -453,6 +466,6 @@ class McpServer {
 }
 
 const INSTRUCTIONS = `Magpie is the user's local notes app with an encrypted password vault. The user decides what you may see: notes and the vault each are off, read-only or read & write, possibly limited to some folders or categories; passwords are shared only if the user allowed it.
-Call magpie_access first to see what is shared. Notes come and go as Markdown (GFM, "> [!INFO]" callouts, ==highlight==, "- [ ]" checklists). Vault tools need the vault unlocked in the app; if it is locked, ask the user to unlock it rather than retrying. Some calls may wait for the user to approve them in Magpie. If a call is denied, tell the user what you needed rather than working around it. Never repeat passwords back to the user unless they asked for them.`;
+Call magpie_access first to see what is shared. Notes come and go as Markdown (GFM, "> [!INFO]" callouts, ==highlight==, "- [ ]" checklists). Vault tools need the vault unlocked: when it is locked, Magpie shows its unlock screen and waits for the user to type the master password or use Touch ID there (unlock_vault does only that). Never ask for the master password in chat. Some calls may wait for the user to approve them in Magpie. If a call is denied, tell the user what you needed rather than working around it. Never repeat passwords back to the user unless they asked for them.`;
 
 module.exports = { McpServer, normalize, totp, DEFAULT_PORT };

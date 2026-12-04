@@ -81,6 +81,12 @@ function vaultStatus() {
 let mcp = null;
 const mcpLog = [];
 let unlockNudgeAt = 0;
+let unlockWaiters = []; // AI calls waiting for the user to unlock the vault
+function settleUnlock(ok) {
+  const w = unlockWaiters; unlockWaiters = [];
+  for (const done of w) done(ok);
+  if (w.length) win?.webContents.send('mcp:unlockRequest', null);
+}
 async function startMcp() {
   if (mcp?.running) await mcp.stop();
   mcp = new McpServer({
@@ -90,6 +96,17 @@ async function startMcp() {
     vault: () => mcpVaultSession(),
     saveVault: (st) => vault.save(lib.root, st.dek, st.doc),
     changed: (kind, id) => win?.webContents.send('data:changed', kind, id),
+    requestUnlock: (why) => new Promise((resolve) => {
+      if (dek) return resolve(true);
+      const done = (ok) => { clearTimeout(timer); resolve(ok); };
+      const timer = setTimeout(() => { unlockWaiters = unlockWaiters.filter((w) => w !== done); if (!unlockWaiters.length) win?.webContents.send('mcp:unlockRequest', null); resolve(false); }, 120000);
+      unlockWaiters.push(done);
+      if (!win) createWindow();
+      if (win.isMinimized()) win.restore();
+      win.show(); app.focus({ steal: true });
+      const ask = () => win.webContents.send('mcp:unlockRequest', why || 'ใช้ตู้เซฟ');
+      if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => setTimeout(ask, 500)); else ask();
+    }),
     needUnlock: () => {
       if (Date.now() - unlockNudgeAt < 30000) return;
       unlockNudgeAt = Date.now();
@@ -351,6 +368,7 @@ function registerIpc() {
       return { ok: false, failed };
     }
     failed = 0; lockedUntil = 0; dek = k; doc = vault.load(lib.root, dek);
+    settleUnlock(true);
     return { ok: true };
   });
   handle('vault:unlockTouchId', async () => {
@@ -361,6 +379,7 @@ function registerIpc() {
       const k = Buffer.from(safeStorage.decryptString(Buffer.from(blob, 'base64')), 'base64');
       if (!vault.verify(lib.root, k)) return { ok: false };
       dek = k; doc = vault.load(lib.root, dek); failed = 0;
+      settleUnlock(true);
       return { ok: true };
     } catch {
       // Saved by an older build (e.g. under the old app name) whose key this build can't read: turn Touch ID off
@@ -442,6 +461,7 @@ function registerIpc() {
   handle('theme:set', (mode) => { nativeTheme.themeSource = ['light', 'dark'].includes(mode) ? mode : 'system'; return true; });
   // AI access (MCP)
   handle('mcp:state', () => mcpState());
+  handle('mcp:unlockCancel', () => settleUnlock(false));
   handle('mcp:activity', () => mcpLog.slice(-50).reverse());
   handle('mcp:set', async (patch = {}) => {
     const m = config.mcp;

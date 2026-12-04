@@ -99,10 +99,11 @@ Also included:
 |---|---|
 | <img src="docs/screenshots/mcp.png" alt="AI access settings" /> | **Let AI use your notes and vault, on your terms**<br/>Settings → **AI (MCP)** (or Vault menu → *AI access (MCP)…*) runs an MCP server on `127.0.0.1` with a bearer token. Copy the one-line `claude mcp add …` command, or the JSON for other clients.<br/><br/>Notes and the vault each get their own level: **off**, **read only** or **read & write**. Limit notes to some **folders** and the vault to some **categories**. **Passwords** (and PINs, card numbers, 2FA seeds and item notes) stay hidden unless you switch on *Show passwords*; then AI also gets the current 2FA code. Locked notes are a separate switch. |
 
-- The vault tools work while the vault is **unlocked** in the app. Turn on **Works while the vault is locked** to let AI open it on its own: Magpie then keeps the vault key in the macOS Keychain (`safeStorage`, as Touch ID does) and uses it only inside the main process for each AI call. Anyone with the token can then reach the vault while Magpie runs, so keep the approval prompts on.
+- **AI can ask you to unlock.** When the vault is locked, Magpie comes to the front and shows its unlock screen with an *AI asks to unlock the vault* banner (and tries Touch ID). You type the master password in Magpie, never in the chat, and the AI call carries on; *Deny* or 2 minutes without an answer refuses it. The `unlock_vault` tool does only this.
+- Or turn on **Works while the vault is locked** to let AI open it on its own: Magpie then keeps the vault key in the macOS Keychain (`safeStorage`, as Touch ID does) and uses it only inside the main process for each AI call. Anyone with the token can then reach the vault while Magpie runs, so keep the approval prompts on.
 - Magpie can **ask before** every change and before showing a password: *Allow*, *Allow for 10 minutes* or *Deny*.
 - Notes go in and out as **Markdown** (checklists, `> [!WARNING]` callouts, `==highlight==`, tables). The list on screen refreshes when AI changes something.
-- Tools: `magpie_access`, `list_folders`, `list_notes`, `read_note`, `create_note`, `update_note`, `trash_note`, `list_vault_items`, `get_vault_item`, `list_vault_categories`, `create_vault_item`, `update_vault_item`, `delete_vault_item`. Only the tools your settings allow are listed.
+- Tools: `magpie_access`, `unlock_vault`, `list_folders`, `list_notes`, `read_note`, `create_note`, `update_note`, `trash_note`, `list_vault_items`, `get_vault_item`, `list_vault_categories`, `create_vault_item`, `update_vault_item`, `delete_vault_item`. Only the tools your settings allow are listed.
 - **Recent activity** in the same panel shows what AI did. Secret values are never logged.
 
 ## 📦 Install
@@ -278,7 +279,8 @@ npm install && npm run install-app
   - ตั้งสิทธิ์โน้ตกับตู้เซฟแยกกัน: **ปิด / อ่านอย่างเดียว / อ่านและแก้ไข**
   - เลือกได้ว่าให้เห็นเฉพาะ **บางโฟลเดอร์** หรือ **บางหมวดของตู้เซฟ**
   - **รหัสผ่าน** (รวม PIN, เลขบัตร, 2FA และบันทึกในรายการ) จะซ่อนไว้ จนกว่าจะเปิด “ให้เห็นรหัสผ่าน”
-  - ปกติตู้เซฟต้องปลดล็อกอยู่ AI ถึงจะใช้ได้ ถ้าเปิด **“ใช้ได้แม้ตู้เซฟล็อกอยู่”** แอปจะเก็บกุญแจตู้เซฟไว้ใน Keychain ของ Mac ให้ AI เปิดได้เอง (ใครมีโทเคนก็เข้าได้ขณะแอปเปิดอยู่ จึงควรเปิด “ถามก่อน” ไว้)
+  - ถ้าตู้เซฟล็อกอยู่ AI จะขอปลดล็อกได้: Magpie เด้งขึ้นมาที่หน้าปลดล็อก พร้อมแถบ “AI ขอปลดล็อกตู้เซฟ” ให้พิมพ์รหัสผ่านหลักหรือใช้ Touch ID ในแอป (ไม่ต้องพิมพ์รหัสในแชต) กด “ไม่อนุญาต” เพื่อปฏิเสธ
+  - หรือถ้าเปิด **“ใช้ได้แม้ตู้เซฟล็อกอยู่”** แอปจะเก็บกุญแจตู้เซฟไว้ใน Keychain ของ Mac ให้ AI เปิดได้เอง (ใครมีโทเคนก็เข้าได้ขณะแอปเปิดอยู่ จึงควรเปิด “ถามก่อน” ไว้)
   - ให้แอปถามก่อนทุกครั้งได้ (อนุญาต / อนุญาต 10 นาที / ไม่อนุญาต)
   - เซิร์ฟเวอร์ฟังเฉพาะในเครื่อง (127.0.0.1) และต้องใช้โทเคน
 
