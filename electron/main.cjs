@@ -9,6 +9,7 @@ const { pathToFileURL } = require('url');
 const vault = require('./vault.cjs');
 const { Library } = require('./library.cjs');
 const mock = require('./mock.cjs');
+const { McpServer, normalize: normalizeMcp } = require('./mcp.cjs');
 
 app.setName('Magpie');
 // Test hooks: a throwaway data dir + a scripted run (see scripts/shot.mjs). Ignored in normal use.
@@ -32,6 +33,11 @@ try { config = JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch { config = {
 function saveConfig() {
   fs.mkdirSync(path.dirname(CONFIG), { recursive: true });
   fs.writeFileSync(CONFIG, JSON.stringify(config, null, 2), { mode: 0o600 });
+}
+{ // AI access (MCP): fill in defaults and make the token once
+  const had = config.mcp?.token;
+  config.mcp = normalizeMcp(config.mcp);
+  if (!had) saveConfig();
 }
 const libraryRoot = () => config.libraryPath || path.join(app.getPath('userData'), 'Library');
 
@@ -69,6 +75,53 @@ function touchIdAvailable() {
 function vaultStatus() {
   return { exists: vault.exists(lib.root), unlocked: !!dek, touchIdAvailable: touchIdAvailable(),
     touchIdEnabled: !!config.touchId?.[lib.root], lockedUntil };
+}
+
+// ---------------- AI access (MCP) ----------------
+let mcp = null;
+const mcpLog = [];
+let unlockNudgeAt = 0;
+async function startMcp() {
+  if (mcp?.running) await mcp.stop();
+  mcp = new McpServer({
+    version: app.getVersion(),
+    settings: () => config.mcp,
+    lib: () => lib,
+    vault: () => (dek && doc ? { dek, doc } : null),
+    saveVault: () => vault.save(lib.root, dek, doc),
+    changed: (kind, id) => win?.webContents.send('data:changed', kind, id),
+    needUnlock: () => {
+      if (Date.now() - unlockNudgeAt < 30000) return;
+      unlockNudgeAt = Date.now();
+      win?.webContents.send('mcp:needUnlock');
+    },
+    activity: (e) => {
+      mcpLog.push(e);
+      if (mcpLog.length > 200) mcpLog.shift();
+      win?.webContents.send('mcp:activity', e);
+    },
+    confirm: async ({ kind, message, detail }) => {
+      if (!win) createWindow();
+      if (win.isMinimized()) win.restore();
+      win.show(); app.focus({ steal: true });
+      const r = await dialog.showMessageBox(win, {
+        type: kind === 'secret' ? 'warning' : 'question',
+        buttons: ['อนุญาต', 'อนุญาต 10 นาที', 'ไม่อนุญาต'], defaultId: 2, cancelId: 2,
+        message, detail: detail.length > 1500 ? detail.slice(0, 1500) + '…' : detail,
+      });
+      return r.response === 0 ? 'once' : r.response === 1 ? 'grant' : false;
+    },
+  });
+  if (config.mcp.enabled) {
+    try { await mcp.start(); } catch (e) {
+      config.mcp.enabled = false; saveConfig();
+      return e.code === 'EADDRINUSE' ? `พอร์ต ${config.mcp.port} ถูกใช้อยู่ ลองเปลี่ยนพอร์ต` : e.message;
+    }
+  }
+  return null;
+}
+function mcpState(error = null) {
+  return { ...config.mcp, running: !!mcp?.running, url: `http://127.0.0.1:${config.mcp.port}/mcp`, error };
 }
 
 // ---------------- window ----------------
@@ -173,7 +226,9 @@ function buildMenu() {
       ...(app.isPackaged ? [] : [{ role: 'reload' }, { role: 'toggleDevTools' }])] },
     { label: 'ตู้เซฟ', submenu: [
       { label: 'ล็อกตู้เซฟ', accelerator: 'Cmd+L', click: () => lockVault('manual') },
-      { label: 'สร้างรหัสผ่าน…', accelerator: 'Cmd+G', click: () => send('generator') }] },
+      { label: 'สร้างรหัสผ่าน…', accelerator: 'Cmd+G', click: () => send('generator') },
+      { type: 'separator' },
+      { label: 'การเข้าถึงของ AI (MCP)…', click: () => send('mcp') }] },
     { role: 'windowMenu', label: 'หน้าต่าง' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(t));
@@ -374,6 +429,22 @@ function registerIpc() {
   handle('settings:set', (s) => { config.settings = { ...(config.settings || {}), ...s }; saveConfig(); return config.settings;
   });
   handle('theme:set', (mode) => { nativeTheme.themeSource = ['light', 'dark'].includes(mode) ? mode : 'system'; return true; });
+  // AI access (MCP)
+  handle('mcp:state', () => mcpState());
+  handle('mcp:activity', () => mcpLog.slice(-50).reverse());
+  handle('mcp:set', async (patch = {}) => {
+    const m = config.mcp;
+    const before = { enabled: m.enabled, port: m.port };
+    if (patch.regenerateToken) m.token = require('crypto').randomBytes(18).toString('base64url');
+    for (const k of ['enabled', 'port', 'confirmWrites', 'confirmSecrets']) if (k in patch) m[k] = patch[k];
+    if (patch.notes) m.notes = { ...m.notes, ...patch.notes };
+    if (patch.vault) m.vault = { ...m.vault, ...patch.vault };
+    config.mcp = normalizeMcp(m);
+    saveConfig();
+    let error = null;
+    if (before.enabled !== config.mcp.enabled || before.port !== config.mcp.port) error = await startMcp();
+    return mcpState(error);
+  });
   handle('open:external', (url) => { if (/^https?:|^mailto:/.test(url)) shell.openExternal(url); });
 }
 
@@ -407,6 +478,7 @@ app.whenReady().then(() => {
   registerIpc();
   buildMenu();
   createWindow();
+  startMcp().then((err) => { if (err) console.log('[mcp]', err); });
 
   powerMonitor.on('lock-screen', () => lockVault('screen-locked'));
   powerMonitor.on('suspend', () => lockVault('sleep'));
@@ -415,3 +487,4 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => { lockVault('closed'); if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => lockVault('quit'));
+app.on('will-quit', () => { mcp?.stop(); });

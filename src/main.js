@@ -7,6 +7,7 @@ import { createVault } from './vault/vault.js';
 import * as md from './editor/markdown.js';
 window.__md = md;
 import { FONTS } from './editor/toolbar.js';
+import { drawMcp } from './mcp.js';
 
 const nv = window.nv;
 const DEFAULTS = {
@@ -715,12 +716,12 @@ function setFilter(f) {
 }
 
 // ---------------- settings ----------------
-async function openSettings() {
+async function openSettings(startTab = 0) {
   const s = app.settings;
   const info = await nv.lib.info();
   const st = await vault.refreshStatus();
-  const tabs = ['ทั่วไป', 'ตัวแก้ไข', 'ตู้เซฟ', 'ข้อมูล'];
-  let tab = 0;
+  const tabs = ['ทั่วไป', 'ตัวแก้ไข', 'ตู้เซฟ', 'ข้อมูล', 'AI (MCP)'];
+  let tab = startTab;
   const body = h('div', { class: 'settings' });
   const seg = h('div', { class: 'seg' }, tabs.map((t, i) => h('button', { class: i === tab ? 'on' : '', onclick: () => { tab = i; draw(); } }, t)));
   const row = (label, control, hint) => h('div', { class: 'set-row' }, h('div', { class: 'set-label' }, label, hint ? h('small', {}, hint) : null), h('div', { class: 'set-ctl' }, control));
@@ -767,6 +768,10 @@ async function openSettings() {
           row('ส่งออก (ยังเข้ารหัส)', h('button', { class: 'btn small', onclick: async () => { const p = await nv.vault.export(); if (p) toast('ส่งออกแล้ว'); } }, icon('download'), 'บันทึกไฟล์…')),
         );
       } else add(body, h('p', { class: 'muted' }, st.exists ? 'ปลดล็อกตู้เซฟเพื่อดูตัวเลือกเพิ่มเติม (Touch ID, เปลี่ยนรหัส, นำเข้า)' : 'ยังไม่ได้สร้างตู้เซฟ'));
+    } else if (tab === 4) {
+      const unlocked = vault.isUnlocked();
+      const cats = unlocked ? [...new Set([...vault.V.cats, ...vault.V.items.map((i) => i.category).filter(Boolean)])] : null;
+      drawMcp(body, { folders: app.folders, categories: cats, row });
     } else {
       add(body, 
         row('โฟลเดอร์ข้อมูล', h('div', { class: 'path-box' }, h('code', {}, info.root)), 'โน้ต รูป และตู้เซฟ (เข้ารหัส) อยู่ที่นี่'),
@@ -819,6 +824,7 @@ nv.on('menu', (cmd, arg) => {
     case 'export': exportNote(arg); break;
     case 'backup': nv.lib.backup().then((p) => p && toast('สำรองแล้ว')); break;
     case 'settings': openSettings(); break;
+    case 'mcp': openSettings(4); break;
     case 'find': if (app.view === 'notes' && app.current) editor.openFind(false); else (app.view === 'vault' ? vault.focusSearch() : ui.search?.focus()); break;
     case 'replace': if (app.view === 'notes' && app.current) editor.openFind(true); break;
     case 'search': if (app.view === 'vault') vault.focusSearch(); else { ui.search?.focus(); ui.search?.select(); } break;
@@ -840,6 +846,19 @@ nv.on('vault:locked', async () => {
   app.notes = app.notes.map((n) => (n.locked ? { ...n, text: '' } : n));
   renderAll();
 });
+
+// An AI client (MCP) changed notes or vault items: reload what is on screen.
+nv.on('data:changed', async (kind, id) => {
+  if (kind === 'notes') {
+    await loadNotes();
+    if (id && id === app.currentId && !app.dirty) await openNote(id, true);
+    renderSidebar(); renderList(true);
+  } else if (kind === 'vault' && vault.isUnlocked()) {
+    await vault.loadItems();
+    if (app.view === 'vault') renderAll();
+  }
+});
+nv.on('mcp:needUnlock', () => toast('AI ขอใช้ตู้เซฟ — ปลดล็อกตู้เซฟก่อน แล้วให้ AI ลองใหม่'));
 
 // ⌘K → link (TipTap has no default binding)
 document.addEventListener('keydown', (e) => {

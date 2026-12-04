@@ -374,3 +374,28 @@ select.input { padding-right: 24px; }
 .type-field { display: flex; gap: 6px; align-items: center; }
 .type-field .input:first-child { flex: 1; }
 .type-field .kind { width: 150px; }
+
+/* ---------- settings → AI (MCP) ---------- */
+.mcp-sec { display: flex; align-items: center; gap: 7px; margin: 18px 2px 2px; font-weight: 600; font-size: 13px; }
+.mcp-sec svg { width: 15px; height: 15px; color: var(--accent); }
+.mcp-state { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.mcp-state i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.mcp-state.on i { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+.mcp-state code { font-family: var(--mono); font-size: 10.5px; user-select: text; }
+.mcp-connect { background: var(--bg-input); border-radius: 10px; padding: 10px; margin-top: 10px; }
+.mcp-connect-head { display: flex; align-items: center; gap: 8px; }
+.mcp-connect .seg { background: var(--bg-elev); }
+.mcp-port-l { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.mcp-port { width: 78px; height: 26px; }
+.mcp-cmd { font-family: var(--mono); font-size: 11px; line-height: 1.5; margin: 8px 0 0; padding: 8px 10px; background: var(--bg-elev); border-radius: 7px; white-space: pre-wrap; word-break: break-all; user-select: text; max-height: 140px; overflow: auto; }
+.mcp-connect .set-actions { padding: 8px 0 0; }
+.mcp-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 2px 10px; border-bottom: .5px solid var(--border); }
+.mcp-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--bg-input); color: var(--text-2); font-size: 12px; }
+.mcp-chip svg { width: 12px; height: 12px; }
+.mcp-chip.on { background: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.mcp-log { display: flex; flex-direction: column; font-size: 12px; padding: 4px 2px; }
+.mcp-log-row { display: grid; grid-template-columns: 92px 120px 1fr auto; gap: 10px; padding: 4px 0; border-bottom: .5px solid var(--border); align-items: center; }
+.mcp-log-target { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.mcp-log-res { color: var(--ok); }
+.mcp-log-row.denied .mcp-log-res { color: var(--warn); }
+.mcp-log-row.err .mcp-log-res { color: var(--danger); }

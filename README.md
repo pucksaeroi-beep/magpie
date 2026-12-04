@@ -13,7 +13,8 @@ Word-level formatting · Confluence-style blocks · real Markdown · AES-256 pas
 ![macOS](https://img.shields.io/badge/macOS-11%2B-000?logo=apple&logoColor=white)
 ![Electron](https://img.shields.io/badge/Electron-33-47848F?logo=electron&logoColor=white)
 ![TipTap](https://img.shields.io/badge/editor-TipTap%20%2F%20ProseMirror-6a5cff)
-![Offline](https://img.shields.io/badge/network-none-success)
+![Local](https://img.shields.io/badge/data-stays%20on%20your%20Mac-success)
+![MCP](https://img.shields.io/badge/MCP-Streamable%20HTTP-a855f7)
 ![Encryption](https://img.shields.io/badge/vault-AES--256--GCM%20%2B%20scrypt-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow)](LICENSE)
 
@@ -21,7 +22,7 @@ Word-level formatting · Confluence-style blocks · real Markdown · AES-256 pas
 
 <sub>No build needed · free · <a href="#%EF%B8%8F-download">first-launch steps</a> · <a href="https://github.com/pucksaeroi-beep/magpie/releases">all releases</a></sub>
 
-[Download](#%EF%B8%8F-download) · [Features](#-features) · [Install](#-install) · [Shortcuts](#%EF%B8%8F-keyboard-shortcuts) · [Security](#-security-model) · [ภาษาไทย](#-ภาษาไทย)
+[Download](#%EF%B8%8F-download) · [Features](#-features) · [AI access (MCP)](#-ai-access-mcp) · [Install](#-install) · [Shortcuts](#%EF%B8%8F-keyboard-shortcuts) · [Security](#-security-model) · [ภาษาไทย](#-ภาษาไทย)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
@@ -44,7 +45,8 @@ Word-level formatting · Confluence-style blocks · real Markdown · AES-256 pas
 Apple Notes is lovely but hard to customise. Notion and Confluence are powerful but live in the cloud. Magpie gives you the **editing power of Word + Confluence + Markdown** and a **built-in password manager**, while keeping every byte on your own disk.
 
 - 🖥️ **A real Mac app.** Vibrancy sidebar, native menus, traffic lights, light and dark mode.
-- 🔌 **No server, no account, no network.** It never phones home.
+- 🔌 **No cloud, no account.** It never phones home. The optional MCP server for AI listens only on `127.0.0.1` and is off until you turn it on.
+- 🤖 **AI access you control.** Let Claude Code (or any MCP client) read or edit your notes and vault, with per-folder and per-category scope, and passwords shared only if you say so.
 - 🧑‍💻 **No Apple Developer account and no Xcode.** Build it yourself with Node.
 - 📁 **Plain files.** One JSON file per note, so a folder in iCloud Drive syncs it between Macs.
 
@@ -91,6 +93,18 @@ Also included:
 - A **large-type view** for reading long passwords.
 - **Import** from JSON and **export** an encrypted copy.
 
+### 🤖 AI access (MCP)
+
+| | |
+|---|---|
+| <img src="docs/screenshots/mcp.png" alt="AI access settings" /> | **Let AI use your notes and vault, on your terms**<br/>Settings → **AI (MCP)** (or Vault menu → *AI access (MCP)…*) runs an MCP server on `127.0.0.1` with a bearer token. Copy the one-line `claude mcp add …` command, or the JSON for other clients.<br/><br/>Notes and the vault each get their own level: **off**, **read only** or **read & write**. Limit notes to some **folders** and the vault to some **categories**. **Passwords** (and PINs, card numbers, 2FA seeds and item notes) stay hidden unless you switch on *Show passwords*; then AI also gets the current 2FA code. Locked notes are a separate switch. |
+
+- The vault tools work only while the vault is **unlocked** in the app; the key never leaves Magpie's main process.
+- Magpie can **ask before** every change and before showing a password: *Allow*, *Allow for 10 minutes* or *Deny*.
+- Notes go in and out as **Markdown** (checklists, `> [!WARNING]` callouts, `==highlight==`, tables). The list on screen refreshes when AI changes something.
+- Tools: `magpie_access`, `list_folders`, `list_notes`, `read_note`, `create_note`, `update_note`, `trash_note`, `list_vault_items`, `get_vault_item`, `list_vault_categories`, `create_vault_item`, `update_vault_item`, `delete_vault_item`. Only the tools your settings allow are listed.
+- **Recent activity** in the same panel shows what AI did. Secret values are never logged.
+
 ## 📦 Install
 
 Requires **Node.js 20+** (`brew install node`).
@@ -110,7 +124,7 @@ Open it from Spotlight or Launchpad. You build it on your own machine, so Gateke
 | `npm start` | Build, then run from the repo |
 | `npm run dist` | Build `release/mac-arm64/Magpie.app` |
 | `npm run install-app` | `dist` + copy to `/Applications` |
-| `npm test` | Crypto and storage tests |
+| `npm test` | Crypto, storage and MCP tests |
 
 ## ⌨️ Keyboard shortcuts
 
@@ -187,6 +201,7 @@ Settings → Vault → **Import JSON** accepts:
 | Touch ID | Stores the data key with macOS `safeStorage` (Keychain) behind `promptTouchID` |
 | Backups | The last 30 encrypted versions are kept automatically in `backups/` |
 | Renderer | Sandboxed, context-isolated, strict CSP, no Node access, all data rendered through `textContent` |
+| AI (MCP) | Off by default. `127.0.0.1` only, bearer token, browser origins rejected. Secrets hidden unless allowed, optional approval prompts |
 
 > ⚠️ **If you forget the master password, no one can recover the vault.** There is no backdoor.
 
@@ -211,12 +226,15 @@ electron/
   main.cjs        window, menus, IPC, nv:// protocol
   vault.cjs       vault crypto
   library.cjs     notes / folders / images on disk
+  mcp.cjs         MCP server for AI clients, with access levels and scope
+  notefmt.cjs     note HTML ⇄ Markdown for the MCP server
   mock.cjs        demo content (fake)
 src/
   main.js         app shell: sidebar, note list, settings
+  mcp.js          Settings → AI (MCP)
   editor/         TipTap editor, toolbar, slash menu, Markdown ⇄ HTML
   vault/          vault UI, generator, TOTP, strength meter
-test/             node:test suite for crypto and storage
+test/             node:test suite for crypto, storage and MCP
 ```
 
 Built with [Electron](https://www.electronjs.org/), [TipTap](https://tiptap.dev/) / ProseMirror, [lowlight](https://github.com/wooorm/lowlight), [marked](https://marked.js.org/), [turndown](https://github.com/mixmark-io/turndown) and [Vite](https://vitejs.dev/).
@@ -256,6 +274,12 @@ npm install && npm run install-app
   - **สร้างชนิดและหมวดหมู่เองได้:** กด **+** ข้าง “ชนิด” เพื่อสร้างชนิดใหม่ (เช่น ประกัน, เซิร์ฟเวอร์) พร้อมไอคอนและช่องเริ่มต้น หรือข้าง “หมวดหมู่” เพื่อเพิ่มหมวด คลิกขวาเพื่อเปลี่ยนชื่อหรือลบ (รายการข้างในไม่ถูกลบ)
   - ล้างคลิปบอร์ดเองหลังคัดลอก
 - **ล็อกโน้ต:** โน้ตแต่ละอันเข้ารหัสได้ด้วยรหัสผ่านหลักเดียวกัน
+- **ให้ AI ใช้ได้ (MCP):** ไปที่ ตั้งค่า → **AI (MCP)** เปิดสวิตช์ แล้วกด “คัดลอก” คำสั่ง `claude mcp add …` ไปวางใน Terminal
+  - ตั้งสิทธิ์โน้ตกับตู้เซฟแยกกัน: **ปิด / อ่านอย่างเดียว / อ่านและแก้ไข**
+  - เลือกได้ว่าให้เห็นเฉพาะ **บางโฟลเดอร์** หรือ **บางหมวดของตู้เซฟ**
+  - **รหัสผ่าน** (รวม PIN, เลขบัตร, 2FA และบันทึกในรายการ) จะซ่อนไว้ จนกว่าจะเปิด “ให้เห็นรหัสผ่าน”
+  - ตู้เซฟต้องปลดล็อกอยู่ AI ถึงจะใช้ได้ และให้แอปถามก่อนทุกครั้งได้ (อนุญาต / อนุญาต 10 นาที / ไม่อนุญาต)
+  - เซิร์ฟเวอร์ฟังเฉพาะในเครื่อง (127.0.0.1) และต้องใช้โทเคน
 
 **ใช้หลายเครื่อง:** ตั้งโฟลเดอร์ข้อมูลไว้ใน iCloud Drive ที่ ตั้งค่า → ข้อมูล ทุกเครื่อง แต่อย่าเปิดแอปพร้อมกันสองเครื่อง
 
