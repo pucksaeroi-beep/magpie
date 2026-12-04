@@ -83,11 +83,13 @@ export async function drawMcp(body, ctx) {
     // vault
     const v = m.vault;
     add(body, section('ตู้เซฟรหัสผ่าน', 'vault'),
-      row('AI ทำอะไรกับตู้เซฟได้', select(v.access, ACCESS, (x) => set({ vault: { access: x } })), 'ใช้ได้เฉพาะตอนตู้เซฟปลดล็อกอยู่'));
+      row('AI ทำอะไรกับตู้เซฟได้', select(v.access, ACCESS, (x) => set({ vault: { access: x } })), v.whenLocked && m.keyStored ? 'ใช้ได้ตลอด แม้ตู้เซฟล็อกอยู่' : 'ใช้ได้เฉพาะตอนตู้เซฟปลดล็อกอยู่'));
     if (v.access !== 'off') {
       const cats = ctx.categories;
       const catList = [['', 'ไม่มีหมวด'], ...[...new Set([...(cats || []), ...v.categories.filter(Boolean)])].map((c) => [c, c])];
       add(body,
+        row('ใช้ได้แม้ตู้เซฟล็อกอยู่', sw(v.whenLocked && m.keyStored, (x) => set({ vault: { whenLocked: x } }), !(v.whenLocked && m.keyStored) && !ctx.unlocked),
+          v.whenLocked && m.keyStored ? 'เก็บกุญแจตู้เซฟไว้ใน Keychain ของ Mac — ใครมีโทเคนก็ใช้ได้ขณะแอปเปิดอยู่' : ctx.unlocked ? 'เก็บกุญแจตู้เซฟไว้ใน Keychain ให้ AI เปิดได้เองโดยไม่ต้องปลดล็อก' : 'ปลดล็อกตู้เซฟก่อนจึงเปิดตัวเลือกนี้ได้'),
         row('ให้เห็นรหัสผ่าน', sw(v.secrets, (x) => set({ vault: { secrets: x } })), 'รหัสผ่าน, PIN, เลขบัตร, 2FA และบันทึกในรายการ — ถ้าปิด AI เห็นแค่ชื่อและช่องทั่วไป'),
         row('หมวดที่ให้เห็น', select(v.scope, [['all', 'ทุกหมวด'], ['custom', 'เลือกเอง']], (x) => set({ vault: { scope: x } }))),
         v.scope === 'custom' ? chips(catList, v.categories, (x) => set({ vault: { categories: x } })) : null,

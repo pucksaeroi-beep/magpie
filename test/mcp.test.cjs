@@ -47,7 +47,7 @@ test('MCP over HTTP', async (t) => {
   const changed = [];
   const server = new McpServer({
     settings: () => settings, lib: () => lib, vault: () => session,
-    saveVault: () => vault.save(dir, session.dek, session.doc),
+    saveVault: (st) => vault.save(dir, st.dek, st.doc),
     confirm: async (x) => { asked.push(x); return answer; },
     changed: (k, id) => changed.push([k, id]), activity: () => {}, needUnlock: () => {},
   });
@@ -168,10 +168,24 @@ test('MCP over HTTP', async (t) => {
     assert.ok(!vault.load(dir, dek).items.some((x) => x.id === ok.id));
   });
 
+  await t.test('works while locked: a background session from the Keychain key', async () => {
+    const keep = session;
+    session = { dek, doc: vault.load(dir, dek), background: true };
+    const acc = (await call('magpie_access')).json.vault;
+    assert.strictEqual(acc.usable_now, true);
+    assert.strictEqual(acc.unlocked_in_app, false);
+    settings.vault = { access: 'write', scope: 'all', categories: [], secrets: true, whenLocked: true };
+    const gmail = session.doc.items.find((x) => x.title.startsWith('Gmail'));
+    assert.strictEqual((await call('get_vault_item', { id: gmail.id })).json.fields.find((f) => f.kind === 'password').value, 'Demo-Pass-1234!');
+    const c = (await call('create_vault_item', { title: 'ตอนล็อก', fields: [{ label: 'PIN', value: '1234', kind: 'pin' }] })).json;
+    assert.ok(vault.load(dir, dek).items.some((x) => x.id === c.id), 'saved with the background key');
+    session = keep;
+  });
+
   await t.test('locked vault', async () => {
     session = null;
     const r = await call('list_vault_items');
     assert.ok(r.error && /locked/.test(r.text));
-    assert.strictEqual((await call('magpie_access')).json.vault.unlocked, false);
+    assert.strictEqual((await call('magpie_access')).json.vault.usable_now, false);
   });
 });

@@ -5,7 +5,8 @@
 //   notes   access off | read | write    scope all | custom (ticked folders)    locked notes: off unless allowed
 //   vault   access off | read | write    scope all | custom (ticked categories)
 //           secrets: off = passwords, PINs, card numbers, 2FA seeds and item notes stay hidden (and can't be set)
-// The vault must be unlocked in the app; its key never leaves the main process. Optional native prompts before
+// The vault must be unlocked in the app, unless the user turned on "works while locked": then the main process
+// keeps the vault key in the macOS Keychain (safeStorage) and opens the vault just for AI calls. The key never leaves the main process. Optional native prompts before
 // every change and before any secret is shown, with "allow for 10 minutes".
 const http = require('http');
 const crypto = require('crypto');
@@ -30,7 +31,7 @@ function normalize(m = {}) {
     notes: { access: ['read', 'write'].includes(n.access) ? n.access : 'off', scope: n.scope === 'custom' ? 'custom' : 'all',
       folders: Array.isArray(n.folders) ? n.folders.map(String) : [], locked: !!n.locked },
     vault: { access: ['read', 'write'].includes(v.access) ? v.access : 'off', scope: v.scope === 'custom' ? 'custom' : 'all',
-      categories: Array.isArray(v.categories) ? v.categories.map(String) : [], secrets: !!v.secrets },
+      categories: Array.isArray(v.categories) ? v.categories.map(String) : [], secrets: !!v.secrets, whenLocked: !!v.whenLocked },
   };
 }
 
@@ -67,7 +68,7 @@ class McpServer {
   /**
    * deps: {
    *   settings() → config.mcp (normalized)        lib() → Library
-   *   vault() → { dek, doc } | null (locked)       saveVault()  (persist doc after a change)
+   *   vault() → { dek, doc } | null (locked)       saveVault(st)  (persist st.doc after a change)
    *   confirm({ kind: 'write'|'secret', message, detail }) → Promise<'once'|'grant'|false>
    *   activity(entry)   changed(kind, id)   needUnlock()   version
    * }
@@ -207,7 +208,7 @@ class McpServer {
       const st = this.deps.vault();
       return {
         notes: { access: s.notes.access, scope: s.notes.scope === 'custom' ? this.folderNames(s.notes.folders) : 'all folders', locked_notes: s.notes.locked },
-        vault: { access: s.vault.access, scope: s.vault.scope === 'custom' ? s.vault.categories.map((c) => c || '(no category)') : 'all categories', passwords_shared: s.vault.secrets, unlocked: !!st },
+        vault: { access: s.vault.access, scope: s.vault.scope === 'custom' ? s.vault.categories.map((c) => c || '(no category)') : 'all categories', passwords_shared: s.vault.secrets, unlocked_in_app: !!(st && !st.background), usable_now: !!st, works_while_locked: s.vault.whenLocked },
         approvals: { before_changes: s.confirmWrites, before_showing_passwords: s.confirmSecrets },
       };
     }
@@ -395,7 +396,7 @@ class McpServer {
       entry.target = it.title;
       await this.ask('write', `AI ต้องการเพิ่ม “${it.title}” ในตู้เซฟ`, `หมวด: ${it.category || '-'}\nช่อง: ${it.fields.map((f) => f.label + (f.secret ? ' (ลับ)' : '')).join(', ') || '-'}`);
       doc.items.unshift(it);
-      this.deps.saveVault();
+      this.deps.saveVault(st);
       this.deps.changed?.('vault', it.id);
       return { id: it.id, title: it.title, created: true };
     }
@@ -404,7 +405,7 @@ class McpServer {
     if (name === 'delete_vault_item') {
       await this.ask('write', `AI ต้องการลบ “${it.title}” ออกจากตู้เซฟ`, 'ลบแล้วกู้คืนจากในแอปไม่ได้ (มีไฟล์สำรองแบบเข้ารหัสในโฟลเดอร์ข้อมูล)');
       doc.items = doc.items.filter((x) => x.id !== it.id);
-      this.deps.saveVault();
+      this.deps.saveVault(st);
       this.deps.changed?.('vault', it.id);
       return { id: it.id, deleted: true };
     }
@@ -445,7 +446,7 @@ class McpServer {
     const clean = vault.sanitizeItem(next, typeIds);
     clean.createdAt = it.createdAt;
     doc.items[doc.items.indexOf(it)] = clean;
-    this.deps.saveVault();
+    this.deps.saveVault(st);
     this.deps.changed?.('vault', clean.id);
     return { id: clean.id, title: clean.title, updated: true };
   }

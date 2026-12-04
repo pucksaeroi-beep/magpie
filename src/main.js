@@ -771,7 +771,7 @@ async function openSettings(startTab = 0) {
     } else if (tab === 4) {
       const unlocked = vault.isUnlocked();
       const cats = unlocked ? [...new Set([...vault.V.cats, ...vault.V.items.map((i) => i.category).filter(Boolean)])] : null;
-      drawMcp(body, { folders: app.folders, categories: cats, row });
+      drawMcp(body, { folders: app.folders, categories: cats, unlocked, row });
     } else {
       add(body, 
         row('โฟลเดอร์ข้อมูล', h('div', { class: 'path-box' }, h('code', {}, info.root)), 'โน้ต รูป และตู้เซฟ (เข้ารหัส) อยู่ที่นี่'),

@@ -87,8 +87,8 @@ async function startMcp() {
     version: app.getVersion(),
     settings: () => config.mcp,
     lib: () => lib,
-    vault: () => (dek && doc ? { dek, doc } : null),
-    saveVault: () => vault.save(lib.root, dek, doc),
+    vault: () => mcpVaultSession(),
+    saveVault: (st) => vault.save(lib.root, st.dek, st.doc),
     changed: (kind, id) => win?.webContents.send('data:changed', kind, id),
     needUnlock: () => {
       if (Date.now() - unlockNudgeAt < 30000) return;
@@ -120,8 +120,19 @@ async function startMcp() {
   }
   return null;
 }
+/** The unlocked session, or — when the user allowed AI access while locked — one opened from the Keychain copy of the key. */
+function mcpVaultSession() {
+  if (dek && doc) return { dek, doc };
+  const blob = config.mcp.vault.whenLocked && config.mcpKeys?.[lib.root];
+  if (!blob || !vault.exists(lib.root)) return null;
+  try {
+    const k = Buffer.from(safeStorage.decryptString(Buffer.from(blob, 'base64')), 'base64');
+    if (!vault.verify(lib.root, k)) return null;
+    return { dek: k, doc: vault.load(lib.root, k), background: true };
+  } catch { return null; }
+}
 function mcpState(error = null) {
-  return { ...config.mcp, running: !!mcp?.running, url: `http://127.0.0.1:${config.mcp.port}/mcp`, error };
+  return { ...config.mcp, keyStored: !!config.mcpKeys?.[lib.root], running: !!mcp?.running, url: `http://127.0.0.1:${config.mcp.port}/mcp`, error };
 }
 
 // ---------------- window ----------------
@@ -438,6 +449,14 @@ function registerIpc() {
     if (patch.regenerateToken) m.token = require('crypto').randomBytes(18).toString('base64url');
     for (const k of ['enabled', 'port', 'confirmWrites', 'confirmSecrets']) if (k in patch) m[k] = patch[k];
     if (patch.notes) m.notes = { ...m.notes, ...patch.notes };
+    if (patch.vault && 'whenLocked' in patch.vault) {
+      config.mcpKeys = config.mcpKeys || {};
+      if (patch.vault.whenLocked) {
+        if (!dek) throw new Error('ปลดล็อกตู้เซฟก่อน แล้วค่อยเปิดตัวเลือกนี้');
+        if (!safeStorage.isEncryptionAvailable()) throw new Error('เครื่องนี้ใช้ Keychain เก็บกุญแจไม่ได้');
+        config.mcpKeys[lib.root] = safeStorage.encryptString(dek.toString('base64')).toString('base64');
+      } else delete config.mcpKeys[lib.root];
+    }
     if (patch.vault) m.vault = { ...m.vault, ...patch.vault };
     config.mcp = normalizeMcp(m);
     saveConfig();
