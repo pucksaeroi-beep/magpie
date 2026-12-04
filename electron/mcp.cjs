@@ -1,21 +1,27 @@
 'use strict';
-// Magpie's MCP server (Streamable HTTP, JSON responses) on 127.0.0.1, for AI clients such as Claude Code.
+// Magpie's MCP server (Streamable HTTP) on 127.0.0.1, for AI clients such as Claude Code.
 //
 // Closed until the user turns it on. Notes and the password vault each get their own access level:
 //   notes   access off | read | write    scope all | custom (ticked folders)    locked notes: off unless allowed
 //   vault   access off | read | write    scope all | custom (ticked categories)
 //           secrets: off = passwords, PINs, card numbers, 2FA seeds and item notes stay hidden (and can't be set)
-// The vault must be unlocked in the app, unless the user turned on "works while locked": then the main process
-// keeps the vault key in the macOS Keychain (safeStorage) and opens the vault just for AI calls. The key never leaves the main process. Optional native prompts before
-// every change and before any secret is shown, with "allow for 10 minutes".
+// Magpie never pops anything up. Questions go to the user through the AI client with MCP elicitation
+// (the client shows a form; the answer comes straight back here and never reaches the model):
+//   - approval before a change / before a secret is shown ("allow for 10 minutes" is a checkbox)
+//   - the master password / PIN when the vault is locked (unlocks the vault in the app as well)
+// For that, a tools/call answers as an SSE stream: the elicitation request goes down the stream, the client POSTs
+// its answer, then the tool result follows. "Works while locked" keeps the vault key in the Keychain instead.
 const http = require('http');
 const crypto = require('crypto');
+const { AsyncLocalStorage } = require('async_hooks');
 const fmt = require('./notefmt.cjs');
 const vault = require('./vault.cjs');
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PORT = 7437;
 const GRANT_MS = 10 * 60 * 1000;
+const ELICIT_MS = 5 * 60 * 1000;
+const als = new AsyncLocalStorage(); // { session, send } of the request being served
 const BUILTIN_TYPES = ['login', 'card', 'bank', 'wifi', 'identity', 'note', 'other'];
 const KINDS = ['text', 'password', 'pin', 'email', 'url', 'phone', 'totp', 'multiline'];
 
@@ -69,11 +75,11 @@ class McpServer {
    * deps: {
    *   settings() → config.mcp (normalized)        lib() → Library
    *   vault() → { dek, doc } | null (locked)       saveVault(st)  (persist st.doc after a change)
-   *   confirm({ kind: 'write'|'secret', message, detail }) → Promise<'once'|'grant'|false>
-   *   activity(entry)   changed(kind, id)   needUnlock()   version
+   *   unlock(password) → Promise<{ ok, wait? }>  (unlock the app's vault session with the master password)
+   *   activity(entry)   changed(kind, id)   version
    * }
    */
-  constructor(deps) { this.deps = deps; this.server = null; this.grants = {}; }
+  constructor(deps) { this.deps = deps; this.server = null; this.grants = {}; this.sessions = new Map(); this.pending = new Map(); this.seq = 0; }
 
   get s() { return normalize(this.deps.settings()); }
 
@@ -99,18 +105,57 @@ class McpServer {
     const got = Buffer.from(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
     const want = Buffer.from(this.s.token);
     if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return send(401, { error: 'missing or wrong token (Authorization: Bearer …)' }, { 'WWW-Authenticate': 'Bearer' });
-    if (req.method === 'DELETE') return send(200, null);
+    const sid = String(req.headers['mcp-session-id'] || '');
+    if (req.method === 'DELETE') { this.sessions.delete(sid); return send(200, null); }
     if (req.method !== 'POST') return send(405, null, { Allow: 'POST' });
 
     let body = '';
     for await (const chunk of req) { body += chunk; if (body.length > 5e6) return send(413, { error: 'too large' }); }
     let msg;
     try { msg = JSON.parse(body); } catch { return send(400, rpcError(null, -32700, 'Parse error')); }
-    const batch = Array.isArray(msg);
-    const replies = [];
-    for (const m of batch ? msg : [msg]) { const r = await this.rpc(m); if (r) replies.push(r); }
-    if (!replies.length) return send(202, null);
-    return send(200, batch ? replies : replies[0]);
+    const list = Array.isArray(msg) ? msg : [msg];
+    // answers to our own requests (elicitation)
+    for (const m of list) {
+      if (m && m.method === undefined && m.id != null && this.pending.has(m.id)) { this.pending.get(m.id)(m.error ? null : m.result); this.pending.delete(m.id); }
+    }
+    const reqs = list.filter((m) => m && m.method !== undefined);
+    if (!reqs.length) return send(202, null);
+    let session = this.sessions.get(sid) || null;
+    const init = reqs.find((m) => m.method === 'initialize');
+    const headers = {};
+    if (init) {
+      session = { id: crypto.randomUUID(), elicit: !!init.params?.capabilities?.elicitation };
+      this.sessions.set(session.id, session);
+      if (this.sessions.size > 200) this.sessions.delete(this.sessions.keys().next().value);
+      headers['Mcp-Session-Id'] = session.id;
+    }
+    const sse = /text\/event-stream/.test(String(req.headers.accept || '')) && reqs.some((m) => m.method === 'tools/call');
+    if (!sse) {
+      const replies = [];
+      for (const m of reqs) { const r = await als.run({ session }, () => this.rpc(m)); if (r) replies.push(r); }
+      if (!replies.length) return send(202, null, headers);
+      return send(200, Array.isArray(msg) ? replies : replies[0], headers);
+    }
+    // SSE: lets a tool call ask the user something before it answers
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', ...headers });
+    const write = (obj) => { try { res.write(`event: message\ndata: ${JSON.stringify(obj)}\n\n`); } catch { /* closed */ } };
+    const ctx = { session, send: write, closed: false };
+    res.on('close', () => { ctx.closed = true; });
+    for (const m of reqs) { const r = await als.run(ctx, () => this.rpc(m)); if (r) write(r); }
+    res.end();
+  }
+
+  /** Ask the user through the AI client (MCP elicitation). Returns the result, or null if the client can't. */
+  async elicit(message, requestedSchema) {
+    const ctx = als.getStore();
+    if (!ctx?.send || !ctx.session?.elicit || ctx.closed) return null;
+    const id = `magpie-${++this.seq}`;
+    const answer = new Promise((resolve) => {
+      const t = setTimeout(() => { this.pending.delete(id); resolve({ action: 'cancel' }); }, ELICIT_MS);
+      this.pending.set(id, (r) => { clearTimeout(t); resolve(r || { action: 'cancel' }); });
+    });
+    ctx.send({ jsonrpc: '2.0', id, method: 'elicitation/create', params: { message, requestedSchema } });
+    return answer;
   }
 
   async rpc(m) {
@@ -162,9 +207,9 @@ class McpServer {
     if (v.access !== 'off') {
       const fields = { type: 'array', items: { type: 'object', properties: { id: { type: 'string', description: 'Existing field id (update only).' }, label: { type: 'string' }, value: { type: 'string' }, kind: { type: 'string', enum: KINDS }, new_label: { type: 'string', description: 'Rename (update only).' } } } };
       t.push(
-        { name: 'unlock_vault', title: 'Ask the user to unlock the vault', description: 'Shows Magpie\'s unlock screen with a note that you are asking; the user types the master password or uses Touch ID in the app (never ask for it in chat). Waits up to 2 minutes. Other vault tools do this by themselves when the vault is locked.', inputSchema: { type: 'object', properties: { reason: { type: 'string', description: 'Short reason shown to the user.' } } }, annotations: ro },
+        { name: 'unlock_vault', title: 'Ask the user to unlock the vault', description: 'Asks the user for the master password / PIN in a form shown by your client (MCP elicitation); the answer goes straight to Magpie, not to you. Other vault tools do this by themselves when the vault is locked. Never ask for the password in chat.', inputSchema: { type: 'object', properties: { reason: { type: 'string', description: 'Short reason shown to the user.' } } }, annotations: { readOnlyHint: true } },
         { name: 'list_vault_items', title: 'List password vault items', description: 'Vault items with id, title, type, category and their fields. Secret values (passwords, PINs, 2FA) are never in this list; use get_vault_item.', inputSchema: { type: 'object', properties: { query: { type: 'string' }, category: { type: 'string' }, type: { type: 'string' } } }, annotations: ro },
-        { name: 'get_vault_item', title: 'Get one vault item', description: v.secrets ? 'One vault item with all field values, including passwords, and the current 2FA code. The user may be asked to approve first.' : 'One vault item. The user does not share secret values (passwords, PINs, 2FA, item notes), so they come back hidden.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: ro },
+        { name: 'get_vault_item', title: 'Get one vault item', description: v.secrets ? 'One vault item with all field values, including passwords, and the current 2FA code. The user may be asked to approve first (a prompt in your client).' : 'One vault item. The user does not share secret values (passwords, PINs, 2FA, item notes), so they come back hidden.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: ro },
         { name: 'list_vault_categories', title: 'List vault categories and types', description: 'Vault categories and item types (built-in and the user\'s own, with their default fields).', inputSchema: { type: 'object', properties: {} }, annotations: ro },
       );
       if (v.access === 'write') {
@@ -198,9 +243,11 @@ class McpServer {
     if (kind === 'write' && !s.confirmWrites) return;
     if (kind === 'secret' && !s.confirmSecrets) return;
     if ((this.grants[kind] || 0) > Date.now()) return;
-    const r = await this.deps.confirm({ kind, message, detail });
-    if (r === 'grant') this.grants[kind] = Date.now() + GRANT_MS;
-    else if (!r) throw denied('The user declined this request.');
+    const r = await this.elicit(`Magpie: ${message}\n${detail}`, { type: 'object', properties: {
+      allow_10_min: { type: 'boolean', title: 'อนุญาตต่อเนื่อง 10 นาที', description: 'ไม่ต้องถามซ้ำสำหรับคำขอแบบนี้ใน 10 นาที', default: false } } });
+    if (!r) throw denied('Magpie needs the user\'s approval for this, but this AI client cannot show MCP approval prompts (elicitation). Tell the user; they can turn the approval off in Magpie → Settings → AI (MCP).');
+    if (r.action !== 'accept') throw denied('The user declined this request.');
+    if (r.content?.allow_10_min) this.grants[kind] = Date.now() + GRANT_MS;
   }
 
   async dispatch(name, a, entry) {
@@ -218,14 +265,22 @@ class McpServer {
     throw new UserError(`Unknown tool: ${name}`);
   }
 
-  /** The vault session; when locked, ask the user to unlock it in Magpie and wait (they type the password there, never here). */
+  /** The vault session; when locked, ask the user for the master password / PIN through the AI client. */
   async session(why) {
-    let st = this.deps.vault();
+    const st = this.deps.vault();
     if (st) return st;
-    if (this.deps.requestUnlock && await this.deps.requestUnlock(why)) st = this.deps.vault();
-    if (st) return st;
-    this.deps.needUnlock?.();
-    throw denied('The Magpie vault is locked and the user did not unlock it. Ask them to unlock it in Magpie (or call unlock_vault again when they are ready). Never ask for the master password in chat.');
+    let note = '';
+    for (let i = 0; i < 3; i++) {
+      const r = await this.elicit(`Magpie: ตู้เซฟล็อกอยู่ — ใส่รหัสผ่านหลักเพื่อ${why}${note}`, { type: 'object', properties: {
+        password: { type: 'string', title: 'รหัสผ่านหลัก / PIN ของตู้เซฟ', description: 'ส่งตรงถึง Magpie ไม่ผ่าน AI' } }, required: ['password'] });
+      if (!r) throw denied('The Magpie vault is locked and this AI client cannot show MCP prompts (elicitation) to ask for the password. Ask the user to unlock it in Magpie. Never ask for the master password in chat.');
+      if (r.action !== 'accept' || !r.content?.password) throw denied('The vault is locked and the user did not unlock it.');
+      const u = await this.deps.unlock(String(r.content.password));
+      if (u.ok) return this.deps.vault();
+      if (u.wait) throw denied(`Too many wrong passwords. Magpie is waiting ${u.wait} s before the next try.`);
+      note = ' (รหัสผ่านไม่ถูกต้อง ลองอีกครั้ง)';
+    }
+    throw denied('Wrong master password three times.');
   }
 
   // ---------------- notes ----------------
@@ -348,8 +403,10 @@ class McpServer {
   async vault(name, a, entry, p) {
     if (p.access === 'off') throw denied('The user does not share the password vault.');
     if (name === 'unlock_vault') {
-      if (this.deps.vault() && !this.deps.vault().background) return { unlocked: true, note: 'Already unlocked.' };
-      if (!this.deps.requestUnlock || !(await this.deps.requestUnlock(String(a.reason || '').slice(0, 200)))) throw denied('The user did not unlock the vault (cancelled or timed out).');
+      const cur = this.deps.vault();
+      if (cur && !cur.background) return { unlocked: true, note: 'Already unlocked.' };
+      if (cur?.background) return { unlocked: false, usable: true, note: 'The vault is locked in the app but you can use it: the user allowed AI access while locked.' };
+      await this.session(String(a.reason || '').slice(0, 200) || 'ให้ AI ใช้ตู้เซฟ');
       return { unlocked: true };
     }
     const st = await this.session(name === 'get_vault_item' ? 'ดูรายการในตู้เซฟ' : 'ใช้ตู้เซฟ');
@@ -466,6 +523,6 @@ class McpServer {
 }
 
 const INSTRUCTIONS = `Magpie is the user's local notes app with an encrypted password vault. The user decides what you may see: notes and the vault each are off, read-only or read & write, possibly limited to some folders or categories; passwords are shared only if the user allowed it.
-Call magpie_access first to see what is shared. Notes come and go as Markdown (GFM, "> [!INFO]" callouts, ==highlight==, "- [ ]" checklists). Vault tools need the vault unlocked: when it is locked, Magpie shows its unlock screen and waits for the user to type the master password or use Touch ID there (unlock_vault does only that). Never ask for the master password in chat. Some calls may wait for the user to approve them in Magpie. If a call is denied, tell the user what you needed rather than working around it. Never repeat passwords back to the user unless they asked for them.`;
+Call magpie_access first to see what is shared. Notes come and go as Markdown (GFM, "> [!INFO]" callouts, ==highlight==, "- [ ]" checklists). When the vault is locked, vault tools ask the user for the master password through your client (MCP elicitation) and the answer goes straight to Magpie; unlock_vault does only that. Approvals for changes and for showing passwords are asked the same way. Never ask for the master password in chat. Some calls may wait for the user to approve them in Magpie. If a call is denied, tell the user what you needed rather than working around it. Never repeat passwords back to the user unless they asked for them.`;
 
 module.exports = { McpServer, normalize, totp, DEFAULT_PORT };

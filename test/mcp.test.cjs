@@ -42,15 +42,16 @@ test('MCP over HTTP', async (t) => {
     enc: vault.sealJson(dek, { html: '<p>ข้อความลับ</p>', text: 'ข้อความลับ' }) });
 
   const settings = normalize({ enabled: true, port: PORT, token: 'tok' });
-  const asked = [];
-  let unlockAnswer = () => false;
-  let answer = 'once';
+  const asked = [];             // approval prompts the client was shown
+  const pwAsked = [];           // password prompts
+  let unlockAnswer = () => null; // what the user types in the password prompt (null = cancel)
+  let answer = 'once';          // how the user answers approval prompts: 'once' | 'grant' | false
   const changed = [];
   const server = new McpServer({
     settings: () => settings, lib: () => lib, vault: () => session,
     saveVault: (st) => vault.save(dir, st.dek, st.doc),
-    confirm: async (x) => { asked.push(x); return answer; },
-    changed: (k, id) => changed.push([k, id]), activity: () => {}, needUnlock: () => {}, requestUnlock: async () => unlockAnswer(),
+    unlock: async (pw) => (pw === 'test-master' ? ((session = { dek, doc: vault.load(dir, dek) }), { ok: true }) : { ok: false }),
+    changed: (k, id) => changed.push([k, id]), activity: () => {},
   });
   await server.start();
   t.after(async () => { await server.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -60,9 +61,48 @@ test('MCP over HTTP', async (t) => {
     return { status: r.status, body: r.status === 200 ? await r.json() : null };
   };
   const names = async () => (await rpc('tools/list')).body.result.tools.map((x) => x.name);
-  const call = async (name, args = {}) => {
-    const r = (await rpc('tools/call', { name, arguments: args })).body.result;
-    return { error: !!r.isError, text: r.content[0].text, json: (() => { try { return JSON.parse(r.content[0].text); } catch { return null; } })() };
+
+  // A client like Claude Code: a session that supports elicitation, tool calls answered as SSE.
+  const H = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: 'Bearer tok' };
+  let sid = null;
+  const openSession = async (elicitation = true) => {
+    const r = await fetch(`http://127.0.0.1:${PORT}/mcp`, { method: 'POST', headers: H, body: JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: elicitation ? { elicitation: {} } : {} } }) });
+    await r.text();
+    return r.headers.get('mcp-session-id');
+  };
+  const call = async (name, args = {}, session = sid) => {
+    sid ||= await openSession();
+    session ||= sid;
+    const r = await fetch(`http://127.0.0.1:${PORT}/mcp`, { method: 'POST', headers: { ...H, 'Mcp-Session-Id': session }, body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } }) });
+    assert.match(r.headers.get('content-type'), /text\/event-stream/);
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = ''; let result = null;
+    while (!result) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const ev = buf.slice(0, i); buf = buf.slice(i + 2);
+        const data = ev.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('');
+        if (!data) continue;
+        const m = JSON.parse(data);
+        if (m.method === 'elicitation/create') {
+          let reply;
+          if (m.params.requestedSchema.properties.password) {
+            pwAsked.push(m.params.message);
+            const pw = unlockAnswer();
+            reply = pw == null ? { action: 'cancel' } : { action: 'accept', content: { password: pw } };
+          } else {
+            asked.push(m.params.message);
+            reply = answer ? { action: 'accept', content: { allow_10_min: answer === 'grant' } } : { action: 'decline' };
+          }
+          await fetch(`http://127.0.0.1:${PORT}/mcp`, { method: 'POST', headers: { ...H, 'Mcp-Session-Id': session }, body: JSON.stringify({ jsonrpc: '2.0', id: m.id, result: reply }) });
+        } else if (m.id === 9) result = m.result;
+      }
+    }
+    return { error: !!result.isError, text: result.content[0].text, json: (() => { try { return JSON.parse(result.content[0].text); } catch { return null; } })() };
   };
 
   await t.test('token and origin', async () => {
@@ -97,10 +137,15 @@ test('MCP over HTTP', async (t) => {
     const keep = session; session = null;
     const r = await call('read_note', { id: 'n-secret' });
     assert.ok(r.error && /locked/.test(r.text));
-    // the user unlocks in the app when asked
-    unlockAnswer = () => { session = keep; return true; };
+    // the client asks the user for the master password (wrong first, then right)
+    const tries = ['wrong-pass', 'test-master'];
+    pwAsked.length = 0;
+    unlockAnswer = () => tries.shift();
     assert.match((await call('read_note', { id: 'n-secret' })).json.markdown, /ข้อความลับ/);
-    unlockAnswer = () => false;
+    assert.strictEqual(pwAsked.length, 2);
+    assert.match(pwAsked[1], /ไม่ถูกต้อง/);
+    unlockAnswer = () => null;
+    session = keep;
   });
 
   await t.test('notes write with approval', async () => {
@@ -184,6 +229,14 @@ test('MCP over HTTP', async (t) => {
     const c = (await call('create_vault_item', { title: 'ตอนล็อก', fields: [{ label: 'PIN', value: '1234', kind: 'pin' }] })).json;
     assert.ok(vault.load(dir, dek).items.some((x) => x.id === c.id), 'saved with the background key');
     session = keep;
+  });
+
+  await t.test('a client without elicitation cannot pass an approval', async () => {
+    settings.notes = { access: 'write', scope: 'all', folders: [], locked: false };
+    const plain = await openSession(false);
+    const r = await call('update_note', { id: 'n-trip', title: 'x' }, plain);
+    assert.ok(r.error && /elicitation/.test(r.text));
+    assert.notStrictEqual(lib.getNote('n-trip').title, 'x');
   });
 
   await t.test('locked vault', async () => {

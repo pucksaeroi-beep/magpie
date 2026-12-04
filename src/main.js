@@ -858,18 +858,12 @@ nv.on('data:changed', async (kind, id) => {
     if (app.view === 'vault') renderAll();
   }
 });
-// An AI client asks to unlock the vault: show the lock screen with a banner; the user types the password here.
-nv.on('mcp:unlockRequest', async (why) => {
-  vault.V.aiAsk = why || null;
+// Unlocked through an AI client (the user typed the master password in its MCP prompt).
+nv.on('vault:unlocked', async () => {
   await vault.refreshStatus();
-  if (why && !vault.isUnlocked()) {
-    closeMenu();
-    document.querySelectorAll('.modal-back').forEach((m) => m.remove());
-    if (app.view !== 'vault') setView('vault'); else renderAll();
-    if (vault.V.status.touchIdEnabled && vault.V.status.touchIdAvailable) vault.tryTouchId();
-  } else if (app.view === 'vault') renderAll();
+  if (vault.isUnlocked()) await vault.loadItems();
+  renderAll();
 });
-nv.on('mcp:needUnlock', () => toast('AI ขอใช้ตู้เซฟ — ปลดล็อกตู้เซฟก่อน แล้วให้ AI ลองใหม่'));
 
 // ⌘K → link (TipTap has no default binding)
 document.addEventListener('keydown', (e) => {

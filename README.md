@@ -99,9 +99,10 @@ Also included:
 |---|---|
 | <img src="docs/screenshots/mcp.png" alt="AI access settings" /> | **Let AI use your notes and vault, on your terms**<br/>Settings → **AI (MCP)** (or Vault menu → *AI access (MCP)…*) runs an MCP server on `127.0.0.1` with a bearer token. Copy the one-line `claude mcp add …` command, or the JSON for other clients.<br/><br/>Notes and the vault each get their own level: **off**, **read only** or **read & write**. Limit notes to some **folders** and the vault to some **categories**. **Passwords** (and PINs, card numbers, 2FA seeds and item notes) stay hidden unless you switch on *Show passwords*; then AI also gets the current 2FA code. Locked notes are a separate switch. |
 
-- **AI can ask you to unlock.** When the vault is locked, Magpie comes to the front and shows its unlock screen with an *AI asks to unlock the vault* banner (and tries Touch ID). You type the master password in Magpie, never in the chat, and the AI call carries on; *Deny* or 2 minutes without an answer refuses it. The `unlock_vault` tool does only this.
+- **No pop-ups in Magpie: questions go through MCP.** Magpie asks through the AI client with [MCP elicitation](https://modelcontextprotocol.io/specification/2025-06-18/client/elicitation): your client (e.g. Claude Code) shows a small form and your answer goes straight back to Magpie, not to the model.
+- **Unlock from the AI client.** When the vault is locked, the form asks for the master password / PIN. A right answer unlocks the vault in the app too; three wrong answers end the call, and the usual slow-down after failed tries applies. The `unlock_vault` tool does only this.
 - Or turn on **Works while the vault is locked** to let AI open it on its own: Magpie then keeps the vault key in the macOS Keychain (`safeStorage`, as Touch ID does) and uses it only inside the main process for each AI call. Anyone with the token can then reach the vault while Magpie runs, so keep the approval prompts on.
-- Magpie can **ask before** every change and before showing a password: *Allow*, *Allow for 10 minutes* or *Deny*.
+- Magpie can **ask before** every change and before showing a password, the same way (with an *allow for 10 minutes* checkbox). A client without elicitation support gets a refusal for anything that needs an answer.
 - Notes go in and out as **Markdown** (checklists, `> [!WARNING]` callouts, `==highlight==`, tables). The list on screen refreshes when AI changes something.
 - Tools: `magpie_access`, `unlock_vault`, `list_folders`, `list_notes`, `read_note`, `create_note`, `update_note`, `trash_note`, `list_vault_items`, `get_vault_item`, `list_vault_categories`, `create_vault_item`, `update_vault_item`, `delete_vault_item`. Only the tools your settings allow are listed.
 - **Recent activity** in the same panel shows what AI did. Secret values are never logged.
@@ -202,7 +203,7 @@ Settings → Vault → **Import JSON** accepts:
 | Touch ID | Stores the data key with macOS `safeStorage` (Keychain) behind `promptTouchID` |
 | Backups | The last 30 encrypted versions are kept automatically in `backups/` |
 | Renderer | Sandboxed, context-isolated, strict CSP, no Node access, all data rendered through `textContent` |
-| AI (MCP) | Off by default. `127.0.0.1` only, bearer token, browser origins rejected. Secrets hidden unless allowed, optional approval prompts. *Works while locked* stores the data key in the Keychain (`safeStorage`) |
+| AI (MCP) | Off by default. `127.0.0.1` only, bearer token, browser origins rejected. Secrets hidden unless allowed, approvals and the unlock password asked through the client (MCP elicitation), never shown to the model. *Works while locked* stores the data key in the Keychain (`safeStorage`) |
 
 > ⚠️ **If you forget the master password, no one can recover the vault.** There is no backdoor.
 
@@ -279,9 +280,10 @@ npm install && npm run install-app
   - ตั้งสิทธิ์โน้ตกับตู้เซฟแยกกัน: **ปิด / อ่านอย่างเดียว / อ่านและแก้ไข**
   - เลือกได้ว่าให้เห็นเฉพาะ **บางโฟลเดอร์** หรือ **บางหมวดของตู้เซฟ**
   - **รหัสผ่าน** (รวม PIN, เลขบัตร, 2FA และบันทึกในรายการ) จะซ่อนไว้ จนกว่าจะเปิด “ให้เห็นรหัสผ่าน”
-  - ถ้าตู้เซฟล็อกอยู่ AI จะขอปลดล็อกได้: Magpie เด้งขึ้นมาที่หน้าปลดล็อก พร้อมแถบ “AI ขอปลดล็อกตู้เซฟ” ให้พิมพ์รหัสผ่านหลักหรือใช้ Touch ID ในแอป (ไม่ต้องพิมพ์รหัสในแชต) กด “ไม่อนุญาต” เพื่อปฏิเสธ
+  - Magpie ไม่เด้งอะไรขึ้นมาเลย ทุกคำถามไปทางแอป AI ผ่าน MCP (elicitation) เช่น Claude Code จะขึ้นฟอร์มให้ตอบ และคำตอบส่งตรงถึง Magpie ไม่ผ่านโมเดล
+  - ถ้าตู้เซฟล็อกอยู่ ฟอร์มจะขอรหัสผ่านหลัก / PIN ใส่ถูกแล้วตู้เซฟในแอปก็ปลดล็อกด้วย
   - หรือถ้าเปิด **“ใช้ได้แม้ตู้เซฟล็อกอยู่”** แอปจะเก็บกุญแจตู้เซฟไว้ใน Keychain ของ Mac ให้ AI เปิดได้เอง (ใครมีโทเคนก็เข้าได้ขณะแอปเปิดอยู่ จึงควรเปิด “ถามก่อน” ไว้)
-  - ให้แอปถามก่อนทุกครั้งได้ (อนุญาต / อนุญาต 10 นาที / ไม่อนุญาต)
+  - ให้ถามก่อนแก้ไขและก่อนดูรหัสผ่านได้ (ผ่าน MCP เช่นกัน มีช่องติ๊ก “อนุญาตต่อเนื่อง 10 นาที”)
   - เซิร์ฟเวอร์ฟังเฉพาะในเครื่อง (127.0.0.1) และต้องใช้โทเคน
 
 **ใช้หลายเครื่อง:** ตั้งโฟลเดอร์ข้อมูลไว้ใน iCloud Drive ที่ ตั้งค่า → ข้อมูล ทุกเครื่อง แต่อย่าเปิดแอปพร้อมกันสองเครื่อง

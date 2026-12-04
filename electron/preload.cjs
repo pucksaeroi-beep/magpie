@@ -8,7 +8,7 @@ const channels = [
   'file:saveText', 'file:savePdf', 'file:openText', 'file:openJson',
   'vault:status', 'vault:create', 'vault:unlock', 'vault:unlockTouchId', 'vault:setTouchId', 'vault:lock', 'vault:items',
   'vault:saveItem', 'vault:deleteItem', 'vault:meta', 'vault:saveMeta', 'vault:renameCategory', 'vault:import', 'vault:export', 'vault:changePassword',
-  'mcp:state', 'mcp:set', 'mcp:activity', 'mcp:unlockCancel',
+  'mcp:state', 'mcp:set', 'mcp:activity',
   'clip:copy', 'settings:get', 'settings:set', 'theme:set', 'open:external',
 ];
 const api = {};
@@ -17,7 +17,7 @@ for (const ch of channels) {
   (api[ns] ||= {})[fn] = call(ch);
 }
 api.on = (event, cb) => {
-  const allowed = ['menu', 'vault:locked', 'data:changed', 'mcp:activity', 'mcp:needUnlock', 'mcp:unlockRequest'];
+  const allowed = ['menu', 'vault:locked', 'data:changed', 'mcp:activity', 'vault:unlocked'];
   if (!allowed.includes(event)) return () => {};
   const h = (_e, ...a) => cb(...a);
   ipcRenderer.on(event, h);

@@ -83,7 +83,7 @@ export async function drawMcp(body, ctx) {
     // vault
     const v = m.vault;
     add(body, section('ตู้เซฟรหัสผ่าน', 'vault'),
-      row('AI ทำอะไรกับตู้เซฟได้', select(v.access, ACCESS, (x) => set({ vault: { access: x } })), v.whenLocked && m.keyStored ? 'ใช้ได้ตลอด แม้ตู้เซฟล็อกอยู่' : 'ใช้ได้เฉพาะตอนตู้เซฟปลดล็อกอยู่'));
+      row('AI ทำอะไรกับตู้เซฟได้', select(v.access, ACCESS, (x) => set({ vault: { access: x } })), v.whenLocked && m.keyStored ? 'ใช้ได้ตลอด แม้ตู้เซฟล็อกอยู่' : 'ถ้าตู้เซฟล็อกอยู่ AI จะขอรหัสผ่านหลักผ่าน MCP (รหัสส่งตรงถึง Magpie ไม่ผ่าน AI)'));
     if (v.access !== 'off') {
       const cats = ctx.categories;
       const catList = [['', 'ไม่มีหมวด'], ...[...new Set([...(cats || []), ...v.categories.filter(Boolean)])].map((c) => [c, c])];
@@ -98,7 +98,7 @@ export async function drawMcp(body, ctx) {
 
     // approvals
     add(body, section('ขออนุญาตก่อน', 'shield'),
-      row('ก่อน AI สร้าง แก้ หรือลบ', sw(m.confirmWrites, (x) => set({ confirmWrites: x })), 'Magpie จะเด้งถาม: อนุญาต / อนุญาต 10 นาที / ไม่อนุญาต'),
+      row('ก่อน AI สร้าง แก้ หรือลบ', sw(m.confirmWrites, (x) => set({ confirmWrites: x })), 'AI จะถามคุณผ่าน MCP ในแอป AI (เช่น Claude Code) — ติ๊ก “อนุญาตต่อเนื่อง 10 นาที” ได้'),
       row('ก่อน AI ดูรหัสผ่าน', sw(m.confirmSecrets, (x) => set({ confirmSecrets: x }), !(v.access !== 'off' && v.secrets))));
 
     // activity
